@@ -1,0 +1,12 @@
+# Drocer feature requests for #0002
+
+The project agent raises these requests to the human operator for the Drocer developer team, as
+required by standing order SO-0001.
+
+| File | Capability | Priority |
+| --- | --- | --- |
+| [0001-s3-parquet-streaming.md](0001-s3-parquet-streaming.md) | Native anonymous S3 object-store streaming and Parquet reading for the AWS Ethereum dataset | Blocking |
+| [0002-progress-eta.md](0002-progress-eta.md) | Progress metadata for the current item, elapsed time, rate and ETA | Required by the project specification |
+| [0003-cli-command-kebab-case.md](0003-cli-command-kebab-case.md) | The documented kebab-case command invocation (`drocer run export-wbtc-ohlc`) | Required by the selected CLI contract; snake_case workaround available |
+
+Evidence was taken with the installed `drocer 0.7.0.preview` (build `20261128-0`) on 2026-12-19.
