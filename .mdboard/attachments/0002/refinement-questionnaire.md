@@ -307,3 +307,108 @@ Alternatives:
 Recommendation: Include a gaps array in the export metadata.
 Answer: Include a gaps array in the export metadata.
 
+
+## Round
+
+## Round 4
+
+### Q31 Finality
+Question: Which Ethereum blocks may contribute to a finalized daily candle?
+Alternatives:
+- Only finalized blocks
+- Latest blocks; repair on reorg
+- A fixed number of confirmations
+- No reorg handling
+Recommendation: Only finalized blocks.
+Answer: Only finalized blocks.
+
+### Q32 Qualifying swaps
+Question: Which on-chain events count as qualifying trades?
+Alternatives:
+- All executed WBTC/USDC and WBTC/USDT Uniswap v2/v3 swaps
+- Only swaps above a minimum size
+- Swaps plus other reserve/oracle events
+- All WBTC token transfers
+Recommendation: All executed WBTC/USDC and WBTC/USDT Uniswap v2/v3 swaps.
+Answer: All executed WBTC/USDC and WBTC/USDT Uniswap v2/v3 swaps.
+
+### Q33 Trade size filter
+Question: Should there be a minimum qualifying trade size?
+Alternatives:
+- No minimum; include every qualifying swap
+- Configurable minimum, default $100 equivalent
+- Fixed minimum of $1,000 equivalent
+- Statistical outlier filter
+Recommendation: No minimum; include every qualifying swap.
+Answer: No minimum; include every qualifying swap.
+
+### Q34 Trade ordering
+Question: How should trades be ordered within a UTC day for open and close?
+Alternatives:
+- Block number, transaction index, then log index
+- Block timestamp only
+- Arrival order in the S3 dump
+- Per-venue first/last, then combine
+Recommendation: Block number, transaction index, then log index.
+Answer: Block number, transaction index, then log index.
+
+### Q35 Pool configuration
+Question: How should WBTC/stablecoin token and pool addresses be determined?
+Alternatives:
+- Versioned config with known WBTC, USDC, USDT and Uniswap v2/v3 pool addresses
+- Discover pools from factory events
+- Both config and discovery
+- Hard-code addresses in the program
+Recommendation: Versioned config with known WBTC, USDC, USDT and Uniswap v2/v3 pool addresses.
+Answer: Versioned config with known WBTC, USDC, USDT and Uniswap v2/v3 pool addresses.
+
+### Q36 Provenance
+Question: What provenance should the store keep for each daily candle?
+Alternatives:
+- First/last trade refs, source partition/version, and algorithm version
+- Source partition/version only
+- No provenance; candle values only
+- Full raw swap set per candle
+Recommendation: First/last trade refs, source partition/version, and algorithm version.
+Answer: First/last trade refs, source partition/version, and algorithm version.
+
+### Q37 Raw data
+Question: Should the project retain decoded swaps or raw S3 data after building candles?
+Alternatives:
+- Daily candles only; re-read S3 for corrections
+- Keep all decoded swaps
+- Keep raw S3 files
+- Keep decoded swaps for the rolling correction window only
+Recommendation: Daily candles only; re-read S3 for corrections.
+Answer: Daily candles only; re-read S3 for corrections.
+
+### Q38 S3 access
+Question: How should the project authenticate to the S3 dump?
+Alternatives:
+- Public anonymous read-only
+- Standard AWS credential chain / IAM role
+- Explicit keys from environment variables
+- Assume a configured role
+Recommendation: Public anonymous read-only.
+Answer: Public anonymous read-only.
+
+### Q39 Failure handling
+Question: What should happen when the daily job fails or the source is corrupt?
+Alternatives:
+- Log, leave the day pending, retry next run; alert after repeated failures
+- Retry with backoff within the run, then alert
+- Fail immediately and alert
+- Ignore and continue
+Recommendation: Log, leave the day pending, retry next run; alert after repeated failures.
+Answer: Log, leave the day pending, retry next run; alert after repeated failures.
+
+### Q40 Configuration
+Question: Where should project settings such as schedule, contract addresses and filters live?
+Alternatives:
+- Versioned project config file, secrets from environment
+- drocer.toml only
+- Environment variables only
+- Hard-coded constants
+Recommendation: Versioned project config file, secrets from environment.
+Answer: Versioned project config file, secrets from environment.
+
