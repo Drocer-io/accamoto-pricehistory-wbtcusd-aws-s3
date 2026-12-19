@@ -518,3 +518,67 @@ Alternatives:
 Recommendation: No additional constraints; the answers above are complete.
 Answer: The AWS S3 dump is huge; favour a stream-based/partial-processing approach. Provide a progress bar with ETA for job completion (for both, the initial bootstrap load and the daily update).
 
+
+## Round
+
+## Round 6
+
+### Q51 Streaming unit
+Question: What unit should the backfill and daily update stream and checkpoint?
+Alternatives:
+- One UTC date partition at a time, streaming within it
+- One S3 object at a time
+- Fixed-size block or log chunks across partitions
+- One UTC date partition fully in memory
+Recommendation: One UTC date partition at a time, streaming within it.
+Answer: One UTC date partition at a time, streaming within it.
+
+### Q52 Partial dates
+Question: What should happen if a job stops partway through a UTC date?
+Alternatives:
+- Do not mark the date complete; resume from its checkpoint or reprocess the date
+- Mark the date complete with partial data
+- Keep a temporary partial candle
+- Discard all progress and restart the job
+Recommendation: Do not mark the date complete; resume from its checkpoint or reprocess the date.
+Answer: Do not mark the date complete; resume from its checkpoint or reprocess the date.
+
+### Q53 Progress output
+Question: Where and when should the progress bar be shown?
+Alternatives:
+- stderr in an interactive terminal; periodic line logs when non-interactive
+- stdout always
+- Interactive only; silent in cron
+- Always plain line logs, no bar
+Recommendation: stderr in an interactive terminal; periodic line logs when non-interactive.
+Answer: stderr in an interactive terminal; periodic line logs when non-interactive.
+
+### Q54 ETA basis
+Question: What should the ETA estimate be based on?
+Alternatives:
+- Processed UTC date partitions out of the known total
+- S3 bytes/objects read
+- Trade rows or log entries processed
+- A combination of partitions and bytes
+Recommendation: Processed UTC date partitions out of the known total.
+Answer: Processed UTC date partitions out of the known total.
+
+### Q55 Progress detail
+Question: What should each progress line show?
+Alternatives:
+- Current date, percent complete, elapsed, rate and ETA
+- Also current S3 table/object and bytes
+- Percent and ETA only
+- Only a spinning indicator
+Recommendation: Current date, percent complete, elapsed, rate and ETA.
+Answer: Current date, percent complete, elapsed, rate and ETA.
+
+### Q56 JSON output
+Question: Should progress or ETA appear in the JSON export?
+Alternatives:
+- No; CLI progress only on stderr
+- Yes; include progress/ETA fields in metadata
+- Yes; write a separate progress JSON file
+Recommendation: No; CLI progress only on stderr.
+Answer: No; CLI progress only on stderr.
+
