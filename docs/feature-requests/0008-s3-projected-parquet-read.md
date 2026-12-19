@@ -55,7 +55,8 @@ objects exceed 300 MB and 1 GB).
 
 The project has a `golden_sample` job that reads a locally downloaded AWS Parquet directory with the
 same shape and decoder, stores the candle and lets the normal export command print it. This is not
-used by the production backfill/daily path. See `docs/golden-sample.md`.
+used by the production backfill/daily path. See `docs/golden-sample.md`. A Drocer-only download-to-local
+cache would also need feature 0009 (job filesystem writes).
 
 ## Why this matters
 
