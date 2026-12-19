@@ -1,0 +1,134 @@
+let config = @import("../src/config.drocer")
+let uniswap = @import("../src/uniswap.drocer")
+
+let wbtc = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+let usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
+let v2_pool = "0x004375dff511095cc5a197a54140a24efef3a416"
+let v3_pool = "0x9a772018fbd77fcd2d25657e5c547baff3fd7d16"
+let v2_topic = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822"
+let v3_topic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"
+
+let v2_data_1 = "0x0000000000000000000000000000000000000000000000000000000005f5e10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000174876e800"
+let v2_data_2 = "0x000000000000000000000000000000000000000000000000000000000bebc200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002c3ce1ec00"
+let v3_data = "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffd050f800000000000000000000000000000000000000000000000000000000ba43b7400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+fn test_config(): config.AppConfig {
+    return config.AppConfig {
+        symbol: "WBTC/USD",
+        interval: "1d",
+        candle_timezone: "UTC",
+        source: config.Source {
+            bucket: "aws-public-blockchain",
+            prefix: "v1.0/eth",
+            version: "v1.0",
+            region: "us-east-2",
+            tables: ["logs"],
+            anonymous: true,
+        },
+        tokens: [
+            config.Token { symbol: "WBTC", address: wbtc, decimals: 8 },
+            config.Token { symbol: "USDC", address: usdc, decimals: 6 },
+        ],
+        pools: [
+            config.Pool { address: v2_pool, protocol: "uniswap_v2", fee: 0, token0: wbtc, token1: usdc },
+            config.Pool { address: v3_pool, protocol: "uniswap_v3", fee: 500, token0: wbtc, token1: usdc },
+        ],
+        schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
+        correction_window_days: 7,
+        backfill_start_date: "2020-05-01",
+        algorithm_version: "1",
+        json_precision: 8,
+    }
+}
+
+fn make_log(address: string, topic: string, data: string, block: i64, tx: string): uniswap.Log {
+    return uniswap.Log {
+        address: address,
+        topics: [topic, "0x01", "0x02"],
+        data: data,
+        transaction_index: 0,
+        log_index: 0,
+        transaction_hash: tx,
+        block_number: block,
+        date: "2025-01-01",
+    }
+}
+
+#[test]
+fn aggregates_v2_and_v3_swaps() {
+    let logs = [
+        make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
+        make_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
+        make_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
+        make_log("0xdead", v2_topic, v2_data_1, 103, "0x4444"),
+        make_log(v2_pool, "0xdeadbeef", v2_data_1, 104, "0x5555"),
+    ]
+    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    assert(candle.date == "2025-01-01")
+    assert(candle.open == 100000.0)
+    assert(candle.high == 100000.0)
+    assert(candle.low == 95000.0)
+    assert(candle.close == 95000.0)
+    assert(candle.volume_wbtc == 3.5)
+    assert(candle.volume_usd == 340000.0)
+    assert(candle.trade_count == 3)
+    assert(candle.first_trade_ref == "block:100 tx:0x1111 log:0")
+    assert(candle.last_trade_ref == "block:102 tx:0x3333 log:0")
+    assert(candle.source_partition == "v1.0/eth/logs/date=2025-01-01")
+    assert(candle.source_version == "v1.0")
+    assert(candle.algorithm_version == "1")
+    assert(candle.vwap > 97142.85 and candle.vwap < 97142.86)
+}
+
+#[test]
+fn aggregates_v2_swaps() {
+    let logs = [
+        make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
+        make_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
+    ]
+    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    assert(candle.open == 100000.0)
+    assert(candle.high == 100000.0)
+    assert(candle.low == 95000.0)
+    assert(candle.close == 95000.0)
+    assert(candle.volume_wbtc == 3.0)
+    assert(candle.volume_usd == 290000.0)
+    assert(candle.trade_count == 2)
+    assert(candle.vwap > 96666.66 and candle.vwap < 96666.67)
+}
+
+#[test]
+fn aggregates_v3_swaps() {
+    let logs = [
+        make_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
+    ]
+    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    assert(candle.open == 100000.0)
+    assert(candle.high == 100000.0)
+    assert(candle.low == 100000.0)
+    assert(candle.close == 100000.0)
+    assert(candle.volume_wbtc == 0.5)
+    assert(candle.volume_usd == 50000.0)
+    assert(candle.trade_count == 1)
+    assert(candle.vwap == 100000.0)
+}
+
+#[test]
+fn builds_test_inputs() {
+    let cfg = test_config()
+    let log = make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111")
+    assert(cfg.symbol == "WBTC/USD")
+    assert(length(cfg.tokens) == 2)
+    assert(length(cfg.pools) == 2)
+    assert(log.topics[0] == v2_topic)
+    assert(log.address == v2_pool)
+}
+
+#[test]
+fn returns_no_candle_without_qualifying_swaps() {
+    let logs = [
+        make_log("0xdead", v2_topic, v2_data_1, 100, "0x1111"),
+    ]
+    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())
+    assert(candle is null)
+}

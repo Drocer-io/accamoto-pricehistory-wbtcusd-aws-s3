@@ -1,0 +1,237 @@
+//! Uniswap v2/v3 swap decoding and daily WBTC/USD candle aggregation.
+
+let candles = @import("./candles.drocer")
+let config = @import("./config.drocer")
+let math = @import("std/math")
+let text = @import("std/text")
+
+let v2_swap_topic = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822"
+let v3_swap_topic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"
+let hex_word_len = 64
+let low_hex_offset = 48
+
+/// One Ethereum log row projected from the AWS Public Blockchain Data logs table.
+pub let Log = record {
+    pub address: string,
+    pub topics: [string],
+    pub data: string,
+    pub transaction_index: i64,
+    pub log_index: i64,
+    pub transaction_hash: string,
+    pub block_number: i64,
+    pub date: string,
+}
+
+let TradeAmounts = record {
+    token0: i64,
+    token1: i64,
+}
+
+let Trade = record {
+    price: decimal,
+    wbtc_amount: decimal,
+    quote_amount: decimal,
+    block_number: i64,
+    transaction_index: i64,
+    log_index: i64,
+    reference: string,
+}
+
+fn hex_digit(ch: string): i64 {
+    let digit = text.parse_i64(ch)
+    if (digit is not null) { return digit }
+    if (ch == "a") { return 10 }
+    if (ch == "b") { return 11 }
+    if (ch == "c") { return 12 }
+    if (ch == "d") { return 13 }
+    if (ch == "e") { return 14 }
+    if (ch == "f") { return 15 }
+    return 0
+}
+
+fn parse_hex_i64(hex: string): i64 {
+    mut let value: i64 = 0
+    mut let rest = hex
+    while (length(rest) > 0) {
+        let ch = rest.take(1)
+        value = value * 16 + hex_digit(ch)
+        rest = rest.drop(1)
+    }
+    return value
+}
+
+fn parse_complemented_hex_i64(hex: string): i64 {
+    mut let value: i64 = 0
+    mut let rest = hex
+    while (length(rest) > 0) {
+        let ch = rest.take(1)
+        value = value * 16 + (15 - hex_digit(ch))
+        rest = rest.drop(1)
+    }
+    return value
+}
+
+fn parse_low_hex(word: string): i64 = parse_hex_i64(word.drop(low_hex_offset))
+
+fn signed_abs(word: string): i64 {
+    let lower = text.to_ascii_lower(word)
+    let low = lower.drop(low_hex_offset)
+    if ("89abcdef".contains(lower.take(1))) {
+        return parse_complemented_hex_i64(low) + 1
+    }
+    return parse_hex_i64(low)
+}
+
+fn parse_v2_amounts(data: string): ?TradeAmounts {
+    let body = text.to_ascii_lower(data).remove_prefix("0x")
+    if (length(body) != hex_word_len * 4) { return null }
+    let a0_in = parse_low_hex(body.take(hex_word_len))
+    let a1_in = parse_low_hex(body.drop(hex_word_len).take(hex_word_len))
+    let a0_out = parse_low_hex(body.drop(hex_word_len * 2).take(hex_word_len))
+    let a1_out = parse_low_hex(body.drop(hex_word_len * 3).take(hex_word_len))
+    if (a0_in > 0 and a1_out > 0) {
+        return TradeAmounts { token0: a0_in, token1: a1_out }
+    }
+    if (a1_in > 0 and a0_out > 0) {
+        return TradeAmounts { token0: a0_out, token1: a1_in }
+    }
+    return null
+}
+
+fn parse_v3_amounts(data: string): ?TradeAmounts {
+    let body = text.to_ascii_lower(data).remove_prefix("0x")
+    if (length(body) != hex_word_len * 5) { return null }
+    let amount0 = signed_abs(body.take(hex_word_len))
+    let amount1 = signed_abs(body.drop(hex_word_len).take(hex_word_len))
+    return TradeAmounts { token0: amount0, token1: amount1 }
+}
+
+fn find_pool(cfg: config.AppConfig, address: string): ?config.Pool {
+    for (pool in cfg.pools) {
+        if (text.equals_ignore_ascii_case(pool.address, address)) {
+            return pool
+        }
+    }
+    return null
+}
+
+fn wbtc_token(cfg: config.AppConfig): ?config.Token {
+    for (token in cfg.tokens) {
+        if (token.symbol == "WBTC") {
+            return token
+        }
+    }
+    return null
+}
+
+fn token_decimals(cfg: config.AppConfig, address: string): i64 {
+    for (token in cfg.tokens) {
+        if (text.equals_ignore_ascii_case(token.address, address)) {
+            return token.decimals
+        }
+    }
+    return 0
+}
+
+fn make_trade(log: Log, pool: config.Pool, cfg: config.AppConfig, amounts: TradeAmounts): ?Trade {
+    let wbtc = wbtc_token(cfg)
+    if (wbtc is null) { return null }
+    let wbtc_is_token0 = text.equals_ignore_ascii_case(pool.token0, wbtc.address)
+    mut let wbtc_raw = amounts.token1
+    mut let quote_raw = amounts.token0
+    mut let quote_address = pool.token0
+    if (wbtc_is_token0) {
+        wbtc_raw = amounts.token0
+        quote_raw = amounts.token1
+        quote_address = pool.token1
+    }
+    if (wbtc_raw <= 0 or quote_raw <= 0) { return null }
+    let quote_decimals = token_decimals(cfg, quote_address)
+    if (wbtc.decimals <= 0 or quote_decimals <= 0) { return null }
+    let wbtc_amount = wbtc_raw.to_decimal() / math.power_of_ten(wbtc.decimals)
+    let quote_amount = quote_raw.to_decimal() / math.power_of_ten(quote_decimals)
+    let price = quote_amount.divide(wbtc_amount, 18)
+    return Trade {
+        price: price,
+        wbtc_amount: wbtc_amount,
+        quote_amount: quote_amount,
+        block_number: log.block_number,
+        transaction_index: log.transaction_index,
+        log_index: log.log_index,
+        reference: "block:{log.block_number} tx:{log.transaction_hash} log:{log.log_index}",
+    }
+}
+
+fn decode_v2(log: Log, pool: config.Pool, cfg: config.AppConfig): ?Trade {
+    let amounts = parse_v2_amounts(log.data)
+    if (amounts is null) { return null }
+    return make_trade(log, pool, cfg, amounts)
+}
+
+fn decode_v3(log: Log, pool: config.Pool, cfg: config.AppConfig): ?Trade {
+    let amounts = parse_v3_amounts(log.data)
+    if (amounts is null) { return null }
+    return make_trade(log, pool, cfg, amounts)
+}
+
+fn decode_trade(log: Log, cfg: config.AppConfig): ?Trade {
+    let pool = find_pool(cfg, log.address)
+    if (pool is null) { return null }
+    if (length(log.topics) == 0) { return null }
+    let topic = log.topics[0]
+    if (pool.protocol == "uniswap_v2") {
+        if (not text.equals_ignore_ascii_case(topic, v2_swap_topic)) { return null }
+        return decode_v2(log, pool, cfg)
+    }
+    if (pool.protocol == "uniswap_v3") {
+        if (not text.equals_ignore_ascii_case(topic, v3_swap_topic)) { return null }
+        return decode_v3(log, pool, cfg)
+    }
+    return null
+}
+
+/// Builds the UTC daily candle from the logs of one date, or null when the day has no qualifying swaps.
+pub fn candle_for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles.Candle {
+    mut let trades = []
+    for (log in logs) {
+        let trade = decode_trade(log, cfg)
+        if (trade is not null) {
+            trades.push(trade)
+        }
+    }
+    if (length(trades) == 0) { return null }
+    let sorted = sort_by(trades, [Trade.block_number, Trade.transaction_index, Trade.log_index])
+    mut let open = sorted[0].price
+    mut let high = open
+    mut let low = open
+    mut let close = open
+    mut let volume_wbtc = 0.0
+    mut let volume_usd = 0.0
+    mut let trade_count = 0
+    for (trade in sorted) {
+        if (trade.price > high) { high = trade.price }
+        if (trade.price < low) { low = trade.price }
+        close = trade.price
+        volume_wbtc += trade.wbtc_amount
+        volume_usd += trade.quote_amount
+        trade_count += 1
+    }
+    let last_index = length(sorted) - 1
+    return candles.Candle {
+        date: day,
+        open: open,
+        high: high,
+        low: low,
+        close: close,
+        volume_wbtc: volume_wbtc,
+        volume_usd: volume_usd,
+        vwap: volume_usd.divide(volume_wbtc, 18),
+        trade_count: trade_count,
+        first_trade_ref: sorted[0].reference,
+        last_trade_ref: sorted[last_index].reference,
+        source_partition: cfg.source.prefix + "/logs/date=" + day,
+        source_version: cfg.source.version,
+        algorithm_version: cfg.algorithm_version,
+    }
+}
+
