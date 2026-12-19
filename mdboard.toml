@@ -1,52 +1,52 @@
 mdboard = "0.2029.22"
 schema = 3
 
+[approval]
+mode = "chat"
+
 [board]
-root = ".mdboard"
+attachments = "attachments"
 cards = "cards"
 events = "events"
 meetings = "meetings"
-reviews = "reviews"
-reports = "reports"
-votes = "votes"
 orders = "orders"
-attachments = "attachments"
-upstream = "upstream.md"
+reports = "reports"
+reviews = "reviews"
 roadmap_override = "roadmap-override.md"
+root = ".mdboard"
+upstream = "upstream.md"
+votes = "votes"
+
+[costs]
+eur_per_million_tokens = 0.007
+subscription = "DeepSeek On-Demand Top Up"
+
+[git]
+nightly = "nightly"
+remote = "origin"
+stable = "stable"
+upstream = "upstream"
+
+[guardian]
+email = "hello@accamoto.com"
+name = "Karolin Pinnecke"
+organisation = "Accamoto e.K."
+
+[limits]
+roadmap = 5
+
+[meetings]
+consortium = "weekly"
+release = "biweekly"
+
+[refinement]
+minimum_questions = 50
+
+[review]
+four_eyes = false
 
 [stakeholders]
 max_seats = 5
 quorum_seats = 3
 seat_term_days = 365
 seat_warning_days = 90
-
-[guardian]
-name = "Karolin Pinnecke"
-email = "hello@accamoto.com"
-organisation = ""
-
-[git]
-remote = "origin"
-stable = "stable"
-nightly = "nightly"
-upstream = "upstream"
-
-[review]
-four_eyes = false
-
-         [limits]
-roadmap = 5
-
-[refinement]
-minimum_questions = 50
-
-[approval]
-mode = "chat"
-
-[meetings]
-consortium = "weekly"
-release = "biweekly"
-
-[costs]
-subscription = "unspecified payment model"
-eur_per_million_tokens = 4.96
