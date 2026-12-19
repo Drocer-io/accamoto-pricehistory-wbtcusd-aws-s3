@@ -1,0 +1,11 @@
+[Unit]
+Description=Runs the WBTC/USD daily OHLC update at 02:00 Europe/Berlin
+Requires=wbtc-ohlc-daily.service
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Europe/Berlin
+Persistent=true
+Unit=wbtc-ohlc-daily.service
+
+[Install]
+WantedBy=timers.target

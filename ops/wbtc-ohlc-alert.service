@@ -1,0 +1,8 @@
+[Unit]
+Description=Send an alert after repeated WBTC/USD daily update failures
+After=wbtc-ohlc-daily.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/wbtc-ohlc.env
+ExecStart=/opt/accamoto-pricehistory-wbtcusd-aws-s3/ops/alert.sh
