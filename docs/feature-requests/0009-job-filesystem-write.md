@@ -45,4 +45,5 @@ command can print it.
 ## Workaround in use
 
 The golden sample stores its candle in `wbtc_price_history.candle` and the normal export command
-prints it. The S3 projected read itself remains the feature-0008 blocker.
+prints it. The S3 projected read itself remains the feature-0008 blocker. Object-store access from commands is
+also currently unsupported, so the download step cannot be moved to a command without feature 0008.

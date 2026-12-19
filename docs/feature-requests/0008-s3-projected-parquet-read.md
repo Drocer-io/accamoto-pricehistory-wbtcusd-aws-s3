@@ -63,3 +63,19 @@ cache would also need feature 0009 (job filesystem writes).
 The project's objective is daily WBTC/USD OHLC from the AWS S3 dump. The decoder is verified on real
 AWS data, and feature 0007's type/job fixes are adopted, but production ingestion still cannot read
 the objects directly from S3. No non-Drocer language was used, per SO-0001.
+
+## Additional evidence (2026-12-19, later round)
+
+A Drocer-only local-cache workaround is not currently possible either:
+
+- The object store is available in jobs, but `files.object_store` from a command returns
+  `error[unsupported]: Unsupported` (the export command uses only the table store).
+- Inside a job, opening `s3://aws-public-blockchain` with `region = "us-east-2"` works, but
+  `blob.read()` of the whole object returns `error[unsupported]: Unsupported`. The supported
+  S3 blob path is range reads, which is the Parquet path that fails the projected scan. Without a
+  region the object store itself returns `E7302 Network`, so the configured region is required.
+- Jobs cannot write files (feature 0009), so even a partial download could not be persisted from a
+  job.
+
+This blocks the local-cache fallback as well as the direct S3 scan. A fix normally needs either an
+efficient S3 projected read or a supported whole-object download plus job filesystem writes.
