@@ -64,7 +64,8 @@ fn aggregates_v2_and_v3_swaps() {
         make_log(v2_pool, "0xdeadbeef", v2_data_1, 104, "0x5555"),
     ]
     let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
-    assert(candle.date == "2025-01-01")
+    let expected_day: date = "2025-01-01"
+    assert(candle.date == expected_day)
     assert(candle.open == 100000.0)
     assert(candle.high == 100000.0)
     assert(candle.low == 95000.0)

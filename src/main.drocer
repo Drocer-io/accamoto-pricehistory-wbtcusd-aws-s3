@@ -1,6 +1,16 @@
 //! wbtc_price_history: the application entry.
 
+let export = @import("./export.drocer")
+
 /// `drocer run` calls main.
 fn main() {
     @print("wbtc_price_history")
+}
+
+/// Export the WBTC/USD OHLC dataset as a JSON document on standard output.
+#[command]
+#[read]
+#[clock]
+fn export_wbtc_ohlc(from: ?date = null, to: ?date = null): string {
+    return export.export_document(from, to)
 }

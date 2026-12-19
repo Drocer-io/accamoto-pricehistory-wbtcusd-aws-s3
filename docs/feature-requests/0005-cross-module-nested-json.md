@@ -43,12 +43,27 @@ error[decode_mismatch]: DecodeMismatch { path: "$.inner", expected: "src/models:
 A flat JSON model (scalar fields and scalar lists) decodes correctly across modules, and a
 non-module-local test of the same shapes works.
 
+## Additional evidence from #0002-03
+
+The nested descriptor problem is not limited to a decode call in another module. In
+`tests/export.drocer`, an `ExportDocument` containing `candles: [CandleJson]` decodes correctly when
+the test builds its fixture rows in memory. The same test also carries `#[uses_seed("export_candles")]`;
+that seed writes the project's `Candle` table. With the seed applied, decoding the same in-memory
+fixture fails with `missing_field`. The missing fields are the table-only provenance fields on
+`Candle`, which the JSON fixture does not contain. The command's raw JSON is identical to the fixture
+in both cases.
+
+The test therefore validates the seeded command output by comparing the raw document and asserting
+its fields, while the schema is validated by the unseeded nested `json.decode` tests.
+
 ## Requested behavior
 
 - Preserve nested JSON model descriptors across module boundaries for `json.decode`, whether the
   decode happens in the defining module or in a caller.
 - Add a regression test with `Inner`/`Outer` definitions in one module and the `json.decode` call in
   another.
+- Add a regression test where a test applies a `#[uses_seed]` that writes a table whose shape shares
+  fields with the nested JSON model, and confirm that the nested model still resolves to itself.
 
 ## Workaround
 

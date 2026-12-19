@@ -3,7 +3,7 @@
 /// A finalized daily WBTC/USD OHLC candle with provenance.
 #[table(key = [date], kind = plain)]
 pub let Candle = record {
-    pub date: string,
+    pub date: date,
     pub open: decimal,
     pub high: decimal,
     pub low: decimal,
@@ -21,5 +21,47 @@ pub let Candle = record {
 
 /// The logical key of a candle.
 pub let CandleKey = record {
-    pub date: string,
+    pub date: date,
+}
+
+// Table references under src/ resolve to the `src` namespace, while direct
+// references from seeds/tests resolve to the package namespace (feature
+// request 0006). These helpers are the single access path so seeds, tests,
+// ingestion and export all use the same table.
+
+/// Appends one candle to the project's candle table.
+#[write]
+pub fn append_candle(row: Candle): Candle {
+    let table = @table(Candle)
+    table.append(row)
+    return row
+}
+
+let read_limit = 1_000_000
+
+/// Reads all candles in date order.
+#[read]
+pub fn read_candles(): [Candle] {
+    let table = @table(Candle)
+    let rows = table.scan(limit = read_limit).collect()
+    mut let copied = []
+    for (row in rows) {
+        copied.push(Candle {
+            date: row.date,
+            open: row.open,
+            high: row.high,
+            low: row.low,
+            close: row.close,
+            volume_wbtc: row.volume_wbtc,
+            volume_usd: row.volume_usd,
+            vwap: row.vwap,
+            trade_count: row.trade_count,
+            first_trade_ref: row.first_trade_ref,
+            last_trade_ref: row.last_trade_ref,
+            source_partition: row.source_partition,
+            source_version: row.source_version,
+            algorithm_version: row.algorithm_version,
+        })
+    }
+    return copied
 }

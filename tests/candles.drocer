@@ -5,7 +5,7 @@ let candles = @import("../src/candles.drocer")
 #[write]
 fn candle_round_trips() {
     let table = @table(candles.Candle)
-    let day = "2025-01-01"
+    let day: date = "2025-01-01"
     let row = candles.Candle {
         date: day,
         open: 1.005,

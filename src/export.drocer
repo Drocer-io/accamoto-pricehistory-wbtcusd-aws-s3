@@ -1,0 +1,93 @@
+//! JSON export for the daily WBTC/USD OHLC dataset.
+
+let candles = @import("./candles.drocer")
+let std_time = @import("std/time")
+
+let schema_version = "1"
+let symbol = "WBTC/USD"
+let interval = "1d"
+let candle_timezone = "UTC"
+let source_uri = "s3://aws-public-blockchain/v1.0/eth"
+let algorithm_version = "1"
+let json_precision = 8
+
+fn format_date_parts(year: i64, month: i64, day: i64): string {
+    let y = text.pad_start(text.format_int(year), 4, "0")
+    let m = text.pad_start(text.format_int(month), 2, "0")
+    let d = text.pad_start(text.format_int(day), 2, "0")
+    return y + "-" + m + "-" + d
+}
+
+fn format_date(day: date): string {
+    return format_date_parts(time.year(day), time.month(day), time.day(day))
+}
+
+fn in_range(day: date, from_day: ?date, to_day: ?date): bool {
+    if (from_day is not null) {
+        if (day < from_day) { return false }
+    }
+    if (to_day is not null) {
+        if (day > to_day) { return false }
+    }
+    return true
+}
+
+fn gap_dates(rows: [candles.Candle]): [date] {
+    mut let gaps = []
+    if (length(rows) < 2) { return gaps }
+    mut let index = 0
+    while (index + 1 < length(rows)) {
+        let previous = rows[index].date
+        let next = rows[index + 1].date
+        mut let current = std_time.date_add_days(previous, 1)
+        while (current < next) {
+            gaps.push(current)
+            current = std_time.date_add_days(current, 1)
+        }
+        index += 1
+    }
+    return gaps
+}
+
+fn candle_json(row: candles.Candle): string {
+    let date_text = format_date(row.date)
+    let open = text.format_decimal(row.open, json_precision)
+    let high = text.format_decimal(row.high, json_precision)
+    let low = text.format_decimal(row.low, json_precision)
+    let close = text.format_decimal(row.close, json_precision)
+    let volume_wbtc = text.format_decimal(row.volume_wbtc, json_precision)
+    let volume_usd = text.format_decimal(row.volume_usd, json_precision)
+    let vwap = text.format_decimal(row.vwap, json_precision)
+    return "{{\"date\":\"{date_text}\",\"open\":{open},\"high\":{high},\"low\":{low},\"close\":{close},\"volume_wbtc\":{volume_wbtc},\"volume_usd\":{volume_usd},\"vwap\":{vwap},\"trade_count\":{row.trade_count}}}"
+}
+
+/// Renders the export document from already-selected candles.
+pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, generated_at: string): string {
+    mut let selected = []
+    for (row in rows) {
+        if (in_range(row.date, from_day, to_day)) {
+            selected.push(row)
+        }
+    }
+    let gaps = gap_dates(selected)
+    mut let gap_parts = []
+    for (gap in gaps) {
+        let gap_text = format_date(gap)
+        gap_parts.push("\"{gap_text}\"")
+    }
+    mut let candle_parts = []
+    for (row in selected) {
+        candle_parts.push(candle_json(row))
+    }
+    let gaps_json = text.join(gap_parts, ",")
+    let candles_json = text.join(candle_parts, ",")
+    return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{symbol}\",\"interval\":\"{interval}\",\"timezone\":\"{candle_timezone}\",\"generatedAt\":\"{generated_at}\",\"source\":\"{source_uri}\",\"algorithmVersion\":\"{algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
+}
+
+/// Build the export document from the current candle table.
+#[read]
+#[clock]
+pub fn export_document(from: ?date, to: ?date): string {
+    let rows = candles.read_candles()
+    return render_json(rows, from, to, time.format_rfc3339(time.now()))
+}

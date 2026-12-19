@@ -1,10 +1,11 @@
-# Feature request: Drocer Script filesystem reading (`std/fs`)
+# Feature request: Drocer Script filesystem reading and writing (`std/fs`)
 
 - **To:** Drocer developer team
 - **From:** Accamoto project (owner Karolin Pinnecke), raised by the project agent under standing order SO-0001
 - **Date:** 2026-12-19
 - **Project:** #0002 — WBTC/USD daily OHLC price history from the AWS S3 Ethereum dump
-- **Priority:** blocking for loading the versioned project configuration
+- **Priority:** blocking for loading the versioned project configuration and for the optional
+  JSON export file destination
 
 ## Problem
 
@@ -45,10 +46,18 @@ functions:
 - Tests cover a successful read, a missing file, root confinement and the read cap.
 - The project can load its versioned configuration through the implemented path.
 
+## Additional need from #0002-03
+
+The JSON export CLI's optional `--out <file>` destination needs the same filesystem host. The
+command currently writes the document to stdout; `drocer run export_wbtc_ohlc > candles.json` works
+as a shell workaround. When `fs.write_text` is implemented, the command can accept `--out` and write
+the same document. A failed write must leave no partial file.
+
 ## Workaround
 
 The current project keeps the configuration parser and validates the same document through a supplied
-JSON string. The runtime loader remains blocked on this capability.
+JSON string. The runtime loader remains blocked on this capability. The export command supports
+stdout only until the filesystem host is implemented.
 
 ## References
 

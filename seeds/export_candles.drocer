@@ -1,0 +1,40 @@
+//! Test candles for the JSON export.
+
+let candles = @import("../src/candles.drocer")
+
+#[seed]
+#[write]
+fn export_candles() {
+    candles.append_candle(candles.Candle {
+        date: "2025-01-01",
+        open: 100.0,
+        high: 100.0,
+        low: 101.0,
+        close: 101.0,
+        volume_wbtc: 1.0,
+        volume_usd: 100000.0,
+        vwap: 100.0,
+        trade_count: 1,
+        first_trade_ref: "block:1 tx:0x1 log:0",
+        last_trade_ref: "block:1 tx:0x1 log:0",
+        source_partition: "v1.0/eth/logs/date=2025-01-01",
+        source_version: "v1.0",
+        algorithm_version: "1",
+    })
+    candles.append_candle(candles.Candle {
+        date: "2025-01-03",
+        open: 102.0,
+        high: 102.0,
+        low: 103.0,
+        close: 103.0,
+        volume_wbtc: 1.0,
+        volume_usd: 100000.0,
+        vwap: 102.0,
+        trade_count: 1,
+        first_trade_ref: "block:2 tx:0x2 log:0",
+        last_trade_ref: "block:2 tx:0x2 log:0",
+        source_partition: "v1.0/eth/logs/date=2025-01-03",
+        source_version: "v1.0",
+        algorithm_version: "1",
+    })
+}

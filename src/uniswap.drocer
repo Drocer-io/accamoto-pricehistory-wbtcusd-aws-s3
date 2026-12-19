@@ -217,8 +217,9 @@ pub fn candle_for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles
         trade_count += 1
     }
     let last_index = length(sorted) - 1
+    let day_date = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
     return candles.Candle {
-        date: day,
+        date: day_date,
         open: open,
         high: high,
         low: low,
