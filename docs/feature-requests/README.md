@@ -13,4 +13,9 @@ required by standing order SO-0001.
 | [0006-table-namespace-src.md](0006-table-namespace-src.md) | Root-package tables must use one `<package>.<table>` namespace from `src`, `seeds` and `tests` | Bug; centralised table helpers in use |
 | [0007-parquet-typing-and-job-integration.md](0007-parquet-typing-and-job-integration.md) | Typed Parquet rows across module imports and job/progress integration | Upstream fix still wanted; strict local-wrapper workaround in use |
 
+Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
+accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 is open: the official
+`std/parquet` API still emits W8201 under strict and loses its shape marker across imports. The
+project uses a strict-safe local `net.parquet_*` wrapper as described in that request.
+
 Evidence was taken with the installed `drocer 0.7.0.preview` (build `20261128-0`) on 2026-12-19.

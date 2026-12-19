@@ -1,0 +1,204 @@
+# Operations runbook
+
+This runbook covers the single always-on host deployment of batch `#0002`: setup, the initial
+backfill, the daily update, the systemd timer, failure handling, the table-namespace migration and
+the export. Commands run from the repository root. The Drocer binary must include the 19 December
+2026 `std/fs`, `std/parquet`, progress and command-name changes; check with
+`drocer info capabilities --json`, not the version banner.
+
+## Prerequisites
+
+- A persistent data directory, for example `/var/lib/wbtc-ohlc`.
+- A Drocer production profile in `drocer.toml`:
+
+  ```toml
+  [data.profiles.prod]
+  dir = "${DROCER_DATA}"
+  mode = "production"
+  ```
+
+- `DROCER_DATA` pointing at that directory.
+- `DROCER_FS_READ_ROOTS` containing the checkout (the nested `config.json` is read through the
+  filesystem host).
+- `DROCER_FS_WRITE_ROOTS` containing the checkout if `export-wbtc-ohlc --out` is used.
+- Network access to the public `aws-public-blockchain` S3 bucket in `us-east-2`. No credentials are
+  used or required.
+- A secret `WBTCO_ALERT_WEBHOOK` in `/etc/wbtc-ohlc.env` if webhook alerts are wanted.
+
+The project source is readable at `/opt/accamoto-pricehistory-wbtcusd-aws-s3` in the unit examples;
+adjust all paths to the host.
+
+## First start
+
+```sh
+export DROCER_DATA=/var/lib/wbtc-ohlc
+export DROCER_FS_READ_ROOTS="$PWD"
+drocer check --strict src/config.drocer
+drocer check --strict src/uniswap.drocer
+drocer check --strict src/candles.drocer
+drocer check --strict src/export.drocer
+drocer check --strict src/main.drocer
+drocer check --strict src/source.drocer
+drocer check --strict src/backfill.drocer
+drocer check --strict src/daily.drocer
+drocer test
+```
+
+The backfill and the daily job both need `--grant fs,net`. The export needs `--grant fs` (its
+configuration read), plus `--grant fs` write roots if `--out` is used.
+
+## Initial historical backfill
+
+```sh
+export DROCER_DATA=/var/lib/wbtc-ohlc
+drocer --profile prod run backfill --grant fs,net
+```
+
+The job starts at `backfill_start_date` from `config.json` (2020-05-01), which is the lower bound
+for finding the earliest qualifying trade, and ends at the previous UTC day. It processes one UTC
+date at a time and skips dates with no qualifying swaps. Progress is written to the log stream with
+the current date, percent, elapsed, rate and ETA; for example:
+
+```text
+backfill: 40% (940/2349) item=2026-01-01 elapsed=12.0s rate=78.3/day eta=18.0s
+```
+
+The job keeps its durable cursor in the job checkpoint key `"done"` (the last completed UTC date).
+It can be interrupted and reruns from the next date. `--restart` clears the job checkpoint and starts
+from the configured date again. An interrupted date is not written to the candle table; it is
+processed again. A source failure leaves the day pending and the job stops with a warning; rerun the
+job, or investigate the source and resume. The backfill has no per-batch cursor: a date is the unit
+of completion and of resume.
+
+The backfill writes only dates with qualifying WBTC/stablecoin swaps. The source logs are filtered
+to the ten configured pools before swap decoding. The source has no predicate pushdown; the eight
+required columns are projected and the Parquet page stream is read in batches.
+
+## Daily update
+
+```sh
+export DROCER_DATA=/var/lib/wbtc-ohlc
+drocer --profile prod run daily_update --grant fs,net
+```
+
+With no argument the job targets the previous UTC day. It recomputes that day and the previous
+`correction_window_days - 1` days (six days for the configured seven-day window), upserting each
+candle with fresh provenance. A manual repair can target a date:
+
+```sh
+drocer --profile prod run daily_update --grant fs,net -- 2020-05-05
+```
+
+The target date is the end of the correction window. A missing S3 object or a source/Parquet error
+leaves that day without a new candle; the job logs a warning and returns. Its checkpoint key
+`"failures"` counts consecutive runs with an unavailable day. The third consecutive failed run
+panics, which makes the systemd service fail and run `wbtc-ohlc-alert.service`. A fully successful
+run resets the counter to zero.
+
+The 7-day window is the project's correction policy. It re-reads S3 rather than patching candles in
+place from a price feed.
+
+## systemd installation
+
+The units are in [ops](../ops). They use `WorkingDirectory=/opt/accamoto-pricehistory-wbtcusd-aws-s3`
+and `/usr/local/bin/drocer`; edit those paths for the host.
+
+```sh
+sudo cp ops/wbtc-ohlc-daily.service ops/wbtc-ohlc-daily.timer ops/wbtc-ohlc-alert.service /etc/systemd/system/
+sudo cp ops/alert.sh /opt/accamoto-pricehistory-wbtcusd-aws-s3/ops/alert.sh
+sudo install -m 0600 /dev/null /etc/wbtc-ohlc.env   # add WBTCO_ALERT_WEBHOOK=...
+sudo systemctl daemon-reload
+sudo systemctl enable --now wbtc-ohlc-daily.timer
+systemctl list-timers wbtc-ohlc-daily.timer
+```
+
+The timer uses `OnCalendar=*-*-* 02:00:00 Europe/Berlin` and `Persistent=true`. The installed Drocer
+scheduler is UTC-only and is not used for this schedule. At 02:00 Europe/Berlin the previous UTC day
+is complete, so the default target is correct in both CET and CEST. The spring-forward day has no
+02:00 local time; `Persistent=true` catches the missed run after the clock change. `systemd-analyze
+calendar '*-*-* 02:00:00 Europe/Berlin'` validates the expression on a Linux host; the project was
+authored on a macOS host where that tool is unavailable.
+
+The units grant `fs` (configuration) and `net` (S3). The alert hook runs only after a failed service
+run. It writes through `logger` and posts to `WBTCO_ALERT_WEBHOOK` when that secret is set; the
+three-run threshold is enforced by the job's checkpoint, not by the alert script.
+
+Logs:
+
+```sh
+journalctl -u wbtc-ohlc-daily.service -n 200 --no-pager
+journalctl -u wbtc-ohlc-alert.service -n 50 --no-pager
+drocer show run daily_update --data "$DROCER_DATA"
+```
+
+## Failure handling
+
+- **Source unavailable / missing object / Parquet or S3 IO error.** The day is not completed. The
+  daily job logs and counts the failure; the backfill stops. Rerun later. Check the S3 date prefix and
+  the `journalctl` output. The object-store host errors are `E7302`; Parquet errors are `E7101`.
+- **A date with no qualifying swaps.** It gets no candle row. That is normal for early dates and for
+  days with no WBTC/stablecoin v2/v3 swap; the exporter reports the date in `gaps` only if it lies
+  between two selected candles.
+- **A failed export.** `--out` uses an atomic replacement; a failure leaves the previous destination
+  in place. Without `--grant fs` or a read/write root the command returns `E1201`/`E7101`.
+- **A failed job after a checkpoint.** Resume by re-running; `--restart` is the only way to clear the
+  job cursor and start the backfill over.
+- **A namespace warning W8610.** The store contains an old root-module phantom table. Follow the
+  migration below.
+
+## Table namespace migration
+
+Drocer 0.7.0.preview before the #4406 fix wrote root-package tables under `src.<table>` from source
+modules while seeds and tests used `<package>.<table>`. The current build writes
+`wbtc_price_history.candle` everywhere. A store written by the pre-fix build may contain
+`src.candle`.
+
+```sh
+drocer plan namespaces --data "$DROCER_DATA" --json
+```
+
+If the plan reports a rename `src.candle` to `wbtc_price_history.candle`, add a migration module
+under `migrations/`:
+
+```drocer
+// migrations/0001_merge_src_candle.drocer
+let steps = [rename_table("src.candle", "wbtc_price_history.candle")]
+```
+
+Then make a backup and apply it. In this build `drocer backup --to` writes a directory while
+`drocer apply migration --backup` requires a regular file; archive the backup directory and pass
+the archive:
+
+```sh
+drocer backup --to "$DROCER_DATA/backups/pre-namespace"
+tar -czf "$DROCER_DATA/backups/pre-namespace.tar.gz" -C "$DROCER_DATA/backups" pre-namespace
+drocer apply migration --data "$DROCER_DATA" --backup "$DROCER_DATA/backups/pre-namespace.tar.gz"
+drocer list table --data "$DROCER_DATA"
+```
+
+A merge into an existing target skips identical overlapping rows and refuses differing duplicate
+keys before changing anything. Apply is idempotent. Verify the table name with `drocer list table`.
+
+## JSON export
+
+```sh
+export DROCER_FS_READ_ROOTS="$PWD"
+drocer --profile prod run export-wbtc-ohlc --grant fs
+drocer --profile prod run export-wbtc-ohlc --grant fs --from 2025-01-01 --to 2025-01-31
+DROCER_FS_READ_ROOTS="$PWD" DROCER_FS_WRITE_ROOTS="$PWD" \
+  drocer --profile prod run export-wbtc-ohlc --grant fs --out /var/lib/wbtc-ohlc/export.json
+```
+
+The command reads `config.json` for the metadata and the candle table for the data. Without `--out`
+it prints the document to stdout. With `--out` the same document is written atomically and is also
+returned on stdout. Values are 8-decimal JSON numbers; dates are ISO. The `generatedAt` field uses the
+host clock. The format is the stable export contract; see the [API/data dictionary](api-data-dictionary.md).
+
+## Upgrades and known limits
+
+The official `std/parquet` module cannot pass `drocer check --strict` (W8201) and its row-shape
+marker does not survive a module import (E4904). Each entry module that scans Parquet therefore
+carries the local `net.parquet_*` wrapper and a local shape. When the upstream fix in feature request
+0007 lands, those wrappers can be replaced by `std/parquet`. The keyword `job` form does not see
+module imports; work remains in module helpers and the job contains the loop, progress and checkpoint
+logic. Named time zones are not in Drocer; Systemd owns Europe/Berlin.
