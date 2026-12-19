@@ -196,9 +196,11 @@ host clock. The format is the stable export contract; see the [API/data dictiona
 
 ## Upgrades and known limits
 
-The official `std/parquet` module cannot pass `drocer check --strict` (W8201) and its row-shape
-marker does not survive a module import (E4904). Each entry module that scans Parquet therefore
-carries the local `net.parquet_*` wrapper and a local shape. When the upstream fix in feature request
-0007 lands, those wrappers can be replaced by `std/parquet`. The keyword `job` form does not see
-module imports; work remains in module helpers and the job contains the loop, progress and checkpoint
-logic. Named time zones are not in Drocer; Systemd owns Europe/Berlin.
+Feature request 0007 was resolved by Drocer 0.9.0 (#4407): Parquet shapes are retained across
+imports, row and batch types are typed, and both job forms see module imports and support `try` and
+`progress`. The project now uses `std/parquet` in `src/source.drocer`; the earlier local wrapper has
+been removed. Named time zones are not in Drocer; systemd owns Europe/Berlin.
+
+The first-slice reader still has no filters or predicate pushdown. A real-date seven-day projected
+read of the AWS logs object currently stops with `E7101: Io`; the footer/schema and block-number-only
+reads work. See [golden-sample.md](golden-sample.md) for the recorded attempts and the follow-up.

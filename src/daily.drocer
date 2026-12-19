@@ -4,56 +4,8 @@ let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")
-let files = @import("std/fs")
 let std_text = @import("std/text")
 let std_time = @import("std/time")
-
-let ParquetFile = record { pub id: i64 }
-
-#[derive(Parquet)]
-pub let LogRow = record {
-    pub address: ?string,
-    pub topics: ?[?string],
-    pub data: ?string,
-    pub transaction_index: ?i64,
-    pub log_index: ?i64,
-    pub transaction_hash: ?string,
-    pub block_number: ?i64,
-    pub date: ?string,
-}
-
-ext fn net.parquet_open(blob: files.Blob): ParquetFile ! E7101
-ext fn net.parquet_read(file: ParquetFile, shape: string): [LogRow] ! E7101
-ext fn net.parquet_scan(file: ParquetFile, shape: string, columns: ?[string], batch_rows: ?i64): Iterator<[LogRow]> ! E7101
-
-let log_columns = [
-    "address",
-    "topics",
-    "data",
-    "transaction_index",
-    "log_index",
-    "transaction_hash",
-    "block_number",
-    "date",
-]
-let batch_rows = 512
-
-#[external]
-fn open_parquet(blob: files.Blob): ParquetFile ! E7101 {
-    return net.parquet_open(blob)
-}
-
-extend ParquetFile {
-    #[external]
-    fn read(self, shape: string): [LogRow] ! E7101 {
-        return net.parquet_read(self, shape)
-    }
-
-    #[external]
-    fn scan_batches(self, shape: string, columns: ?[string], batch_rows: ?i64): Iterator<[LogRow]> ! E7101 {
-        return net.parquet_scan(self, shape, columns, batch_rows)
-    }
-}
 
 fn iso_date(day: date): string {
     let year = text.pad_start(text.format_int(time.year(day)), 4, "0")
@@ -77,107 +29,12 @@ fn parse_count(value: ?string): i64 {
     return parsed
 }
 
-fn to_log(row: LogRow, cfg: config.AppConfig): ?uniswap.Log {
-    if (row.address is null) { return null }
-    if (row.topics is null) { return null }
-    if (row.data is null) { return null }
-    if (row.transaction_index is null) { return null }
-    if (row.log_index is null) { return null }
-    if (row.transaction_hash is null) { return null }
-    if (row.block_number is null) { return null }
-    if (row.date is null) { return null }
-    let address = row.address!!
-    let topics_value = row.topics!!
-    let data = row.data!!
-    let transaction_index = row.transaction_index!!
-    let log_index = row.log_index!!
-    let transaction_hash = row.transaction_hash!!
-    let block_number = row.block_number!!
-    let date = row.date!!
-    if (not source.is_pool(address, cfg)) { return null }
-    mut let topics = []
-    for (topic in topics_value) {
-        if (topic is null) { return null }
-        topics.push(topic)
-    }
-    return uniswap.Log {
-        address: address,
-        topics: topics,
-        data: data,
-        transaction_index: transaction_index,
-        log_index: log_index,
-        transaction_hash: transaction_hash,
-        block_number: block_number,
-        date: date,
-    }
-}
-
-/// The outcome of reading one UTC date: availability plus the running candle state.
-let DayResult = record {
-    available: bool,
-    acc: uniswap.TradeAccumulator,
-}
-
-#[external]
-fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
-    let listed = source.log_files(day, cfg) catch {
-        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-    }
-    mut let acc = uniswap.empty_trade_accumulator()
-    for (path in listed) {
-        let store = files.object_store(source.source_url(cfg), region = cfg.source.region) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        let blob = store.blob(path) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        let file = open_parquet(blob) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        for (batch in scanner) {
-            for (row in batch) {
-                let log = to_log(row, cfg)
-                if (log is not null) {
-                    acc = uniswap.apply_log(acc, log, cfg)
-                }
-            }
-        }
-    }
-    return DayResult { available: true, acc: acc }
-}
-
-#[external]
-fn daily_config(): config.AppConfig {
-    let loaded = config.load_config() catch {
-        @panic("config.json could not be read")
-    }
-    return loaded
-}
-
-#[external]
-fn daily_ingest(day: date, cfg: config.AppConfig): DayResult {
-    return ingest_day(day, cfg)
-}
-
-fn daily_candle(acc: uniswap.TradeAccumulator, day: date, cfg: config.AppConfig): ?candles.Candle {
-    return uniswap.accumulator_candle(acc, day, cfg)
-}
-
-#[read]
-#[write]
-fn daily_store(row: candles.Candle) {
-    let _ = candles.upsert_candle(row)
-}
-
 /// Update the latest complete UTC day and the rolling correction window.
 #[read]
 #[write]
 #[external]
 job daily_update(target: ?date = null) {
-    let cfg = daily_config()
+    let cfg = try config.load_config()
     let window = cfg.correction_window_days
     let failures_before = parse_count(checkpoint.get("failures"))
     mut let end = previous_utc_day()
@@ -189,11 +46,11 @@ job daily_update(target: ?date = null) {
     mut let unavailable = 0
     while (current <= end) {
         progress("daily", completed, total, iso_date(current))
-        let outcome = daily_ingest(current, cfg)
+        let outcome = source.ingest_day(current, cfg)
         if (outcome.available) {
-            let candle = daily_candle(outcome.acc, current, cfg)
+            let candle = uniswap.accumulator_candle(outcome.acc, current, cfg)
             if (candle is not null) {
-                daily_store(candle)
+                let _ = candles.upsert_candle(candle)
             }
         } else {
             unavailable += 1

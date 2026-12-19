@@ -1,15 +1,40 @@
-//! S3 object-store access to the AWS Public Blockchain Data logs.
+//! S3 object-store and Parquet access to the AWS Public Blockchain Data logs.
 
 let config = @import("./config.drocer")
+let uniswap = @import("./uniswap.drocer")
 let files = @import("std/fs")
+let pq = @import("std/parquet")
 let std_text = @import("std/text")
+
+#[derive(Parquet)]
+let LogRow = record {
+    pub address: ?string,
+    pub topics: ?[?string],
+    pub data: ?string,
+    pub transaction_index: ?i64,
+    pub log_index: ?i64,
+    pub transaction_hash: ?string,
+    pub block_number: ?i64,
+    pub date: ?string,
+}
+
+let log_columns = [
+    "address",
+    "topics",
+    "data",
+    "transaction_index",
+    "log_index",
+    "transaction_hash",
+    "block_number",
+    "date",
+]
+let batch_rows = 512
 
 fn format_date(day: date): string {
     return time.format_rfc3339(time.start_of_day(day)).take(10)
 }
 
-/// The configured S3 root for the logs table.
-pub fn source_url(cfg: config.AppConfig): string {
+fn source_url(cfg: config.AppConfig): string {
     return "s3://" + cfg.source.bucket + "/" + cfg.source.prefix + "/logs"
 }
 
@@ -25,19 +50,111 @@ fn list_log_files(root: string, prefix: string, region: ?string): [string] ! E73
     return paths
 }
 
-/// Lists the configured logs objects for one UTC date.
-#[external]
-pub fn log_files(day: date, cfg: config.AppConfig): [string] ! E7302 {
+fn log_files(day: date, cfg: config.AppConfig): [string] ! E7302 {
     let prefix = "date=" + format_date(day) + "/"
     return list_log_files(source_url(cfg), prefix, cfg.source.region)
 }
 
-/// Whether an address is a configured WBTC/stablecoin pool.
-pub fn is_pool(address: string, cfg: config.AppConfig): bool {
+fn is_pool(address: string, cfg: config.AppConfig): bool {
     for (pool in cfg.pools) {
         if (std_text.equals_ignore_ascii_case(pool.address, address)) {
             return true
         }
     }
     return false
+}
+
+fn to_log(row: LogRow, cfg: config.AppConfig): ?uniswap.Log {
+    if (row.address is null) { return null }
+    if (row.topics is null) { return null }
+    if (row.data is null) { return null }
+    if (row.transaction_index is null) { return null }
+    if (row.log_index is null) { return null }
+    if (row.transaction_hash is null) { return null }
+    if (row.block_number is null) { return null }
+    if (row.date is null) { return null }
+    let address = row.address!!
+    let topics_value = row.topics!!
+    let data = row.data!!
+    let transaction_index = row.transaction_index!!
+    let log_index = row.log_index!!
+    let transaction_hash = row.transaction_hash!!
+    let block_number = row.block_number!!
+    let date = row.date!!
+    if (not is_pool(address, cfg)) { return null }
+    mut let topics = []
+    for (topic in topics_value) {
+        if (topic is null) { return null }
+        topics.push(topic)
+    }
+    return uniswap.Log {
+        address: address,
+        topics: topics,
+        data: data,
+        transaction_index: transaction_index,
+        log_index: log_index,
+        transaction_hash: transaction_hash,
+        block_number: block_number,
+        date: date,
+    }
+}
+
+/// The outcome of reading one UTC date: availability plus the running candle state.
+pub let DayResult = record {
+    pub available: bool,
+    pub acc: uniswap.TradeAccumulator,
+}
+
+/// Streams the configured logs for one UTC date and returns its running candle state.
+#[external]
+pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
+    let listed = log_files(day, cfg) catch {
+        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+    }
+    mut let acc = uniswap.empty_trade_accumulator()
+    for (path in listed) {
+        let store = files.object_store(source_url(cfg), region = cfg.source.region) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let blob = store.blob(path) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let file = pq.open(blob) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        for (batch in scanner) {
+            for (row in batch) {
+                let log = to_log(row, cfg)
+                if (log is not null) {
+                    acc = uniswap.apply_log(acc, log, cfg)
+                }
+            }
+        }
+    }
+    return DayResult { available: true, acc: acc }
+}
+
+/// Report the fixture object and row counts through the job progress stream.
+#[job]
+#[external]
+fn source_probe(root: string) {
+    let store = try files.object_store(root)
+    let listing = try store.listing("", null)
+    mut let objects = 0
+    mut let rows = 0
+    for (entry in listing.objects) {
+        if (entry.path.ends_with(".parquet")) {
+            objects += 1
+            let blob = try store.blob(entry.path)
+            let file = try pq.open(blob)
+            let scanner = try file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows)
+            for (batch in scanner) {
+                rows += length(batch)
+            }
+        }
+    }
+    progress("source-probe", 1, 1, "objects=" + text.format_int(objects) + " rows=" + text.format_int(rows))
 }

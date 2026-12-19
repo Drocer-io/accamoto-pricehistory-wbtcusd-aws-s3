@@ -24,7 +24,8 @@ drocer --actor agent run daily_update --grant fs,net -- 2020-05-05
 The seven-day window was 2020-04-29 through 2020-05-05. The job stopped with
 `error[E7101]: Io` before producing a candle; the run manifest is `src/runs/daily_update.json` with
 `outcome: diagnostic` and `detail: E7101`. A second attempt targeting `2020-05-11` (window
-2020-05-05..2020-05-11) also stopped with the same `error[E7101]: Io`. The block-number-only probe
+2020-05-05..2020-05-11) also stopped with the same `error[E7101]: Io`. The same failure occurred
+again on the released Drocer 0.9.0 build after adopting #4407. The block-number-only probe
 of the 2020-05-05 object succeeded in the Drocer acceptance research, so the failure is in the
 eight-column projected read path, not in opening the object or its footer. The day was left without
 a new candle and is pending for a retry. The real-date **candle** sample is therefore not yet

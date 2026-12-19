@@ -5,6 +5,7 @@
 - **Date:** 2026-12-19
 - **Project:** #0002 — WBTC/USD daily OHLC price history from the AWS S3 Ethereum dump
 - **Priority:** blocking for #0002-05 and #0002-06
+- **Status:** resolved in Drocer 0.9.0, batch #4407, 19 December 2026; the project adopted the release
 
 ## Problem
 

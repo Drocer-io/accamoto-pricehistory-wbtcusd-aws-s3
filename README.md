@@ -13,8 +13,8 @@ under standing order SO-0001; see [docs/feature-requests](docs/feature-requests/
   (this documentation and the real-date sample) is in progress.
 - The exporter, the Uniswap v2/v3 decoders, the S3/Parquet ingestion, the historical backfill job and
   the 02:00 Europe/Berlin daily job are implemented.
-- Feature requests 0001–0006 were resolved in the Drocer build dated 19 December 2026. Request 0007
-  (official `std/parquet` strict/import gaps) is open; the project uses a strict-safe local wrapper.
+- Feature requests 0001–0007 are resolved in the Drocer 0.9.0 build (0007 via #4407); the project uses
+  `std/parquet` and direct job imports/`try`/`progress`.
 
 ## What it does
 
@@ -175,11 +175,9 @@ The real-date sample and manual cross-check are in [docs/golden-sample.md](docs/
 
 ## Known limits and feature requests
 
-- The official `std/parquet` API emits `W8201` under a strict profile and loses its shape marker across
-  module imports (E4904). The project uses a local typed `net.parquet_*` wrapper in each entry module.
-  See [feature request 0007](docs/feature-requests/0007-parquet-typing-and-job-integration.md).
-- The keyword `job` form does not see module imports, while `progress` is only available there. Work
-  is kept in module helpers and the keyword jobs contain the loop, progress and checkpoint logic.
+- The first-slice Parquet reader has no filters or predicate pushdown and reads projected column pages;
+  a real-date seven-day projected read of the AWS logs object currently stops with `E7101: Io` (see
+  [docs/golden-sample.md](docs/golden-sample.md)). The block-number-only and footer/schema reads work.
 - Named time zones are not implemented in Drocer; Europe/Berlin is owned by systemd.
 - The daily job tracks three consecutive incomplete runs in its checkpoint and panics on the third,
   which triggers the systemd failure alert. An unavailable day is left without a candle and retried

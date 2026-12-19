@@ -24,14 +24,13 @@ The project also adopted nested config JSON, removed the flat-config workaround 
 table-namespace helper comment. The installed version banner is still
 `0.7.0.preview (build 20261128-0)`; feature detection uses `drocer info capabilities --json`.
 
-## Open
+## Resolved later
 
-[0007](0007-parquet-typing-and-job-integration.md): the official `std/parquet` API emits W8201
-under a strict project (the `[quality] allow` list does not suppress a typechecker warning) and the
-`#[derive(Parquet)]` marker is not retained when the shape is used from an importing module
-(E4904). The keyword `job` form also does not see module-level imports while `progress` is
-only available in that form. The project uses a local typed `net.parquet_*` wrapper, local shape
-markers and module helpers for the workaround. The upstream fix remains wanted; no ingestion was
+[0007](0007-parquet-typing-and-job-integration.md) was resolved by Drocer 0.9.0 in batch #4407 on
+19 December 2026: imported Parquet shape markers are retained, `read`/`scan_batches` rows and batches
+are typed, and both job forms see module imports and support `try` and `progress`. The project
+adopted the release: the shared reader is now in `src/source.drocer` using `std/parquet`, and the
+earlier local `net.parquet_*` wrapper and job-helper workaround were removed. No ingestion was
 implemented in another language under SO-0001.
 
 ## Known limits carried forward

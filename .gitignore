@@ -2,3 +2,5 @@
 .drocer/
 # job run manifests are host-local
 src/runs/
+# Drocer's no-store fallback directory
+data/

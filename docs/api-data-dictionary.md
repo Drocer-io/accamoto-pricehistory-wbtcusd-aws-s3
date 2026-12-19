@@ -161,9 +161,8 @@ seed is applied with `drocer apply seed export_candles`.
 
 ## Known limits
 
-The official `std/parquet` API fails strict checks (W8201) and its shape marker is not retained across
-imports (E4904); entry modules use the local typed wrapper described in feature request 0007. The
-keyword job form has no module imports and is the only form with `progress`; module helpers hold the
-imported work. Drocer time zones are UTC-only; systemd owns Europe/Berlin. The source object-store
-API has no Parquet predicate pushdown and reads whole projected column pages. The backfill/date
-cursor is date-level, not batch-level.
+Drocer 0.9.0 (#4407) resolves the Parquet shape/typing and job/progress integration gaps; the shared
+reader is now `src/source.drocer` with a private `#[derive(Parquet)]` row shape. Drocer time zones
+are UTC-only; systemd owns Europe/Berlin. The source object-store API has no Parquet predicate
+pushdown and reads projected column pages. A real-date seven-day projected read currently stops with
+`E7101: Io`. The backfill/date cursor is date-level, not batch-level.
