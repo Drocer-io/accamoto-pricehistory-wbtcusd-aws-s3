@@ -412,3 +412,109 @@ Alternatives:
 Recommendation: Versioned project config file, secrets from environment.
 Answer: Versioned project config file, secrets from environment.
 
+
+## Round
+
+## Round 5
+
+### Q41 Command name
+Question: What should the export CLI command be named?
+Alternatives:
+- export-wbtc-ohlc
+- export-wbtc-usd-ohlc
+- export-json
+- Another name
+Recommendation: export-wbtc-ohlc.
+Answer: export-wbtc-ohlc.
+
+### Q42 Metadata
+Question: Which metadata fields should the JSON export carry?
+Alternatives:
+- schemaVersion, symbol, interval, timezone, generatedAt, source, algorithmVersion, gaps, candles
+- schemaVersion, symbol, interval, timezone, generatedAt, gaps, candles
+- Minimal: symbol, interval, timezone, candles
+- No metadata; candles only
+Recommendation: schemaVersion, symbol, interval, timezone, generatedAt, source, algorithmVersion, gaps, candles.
+Answer: schemaVersion, symbol, interval, timezone, generatedAt, source, algorithmVersion, gaps, candles.
+
+### Q43 Deployment
+Question: Where should the project run and keep its Drocer data directory?
+Alternatives:
+- Single always-on host with a persistent data directory
+- AWS EC2/ECS with a persistent volume
+- Container with an ephemeral store rebuilt from S3
+- Managed serverless with an external database
+Recommendation: Single always-on host with a persistent data directory.
+Answer: Single always-on host with a persistent data directory.
+
+### Q44 Testing
+Question: What testing approach should the project have?
+Alternatives:
+- Unit tests on synthetic swaps plus a golden sample from a real date range
+- Unit tests only
+- Golden sample only
+- No automated tests
+Recommendation: Unit tests on synthetic swaps plus a golden sample from a real date range.
+Answer: Unit tests on synthetic swaps plus a golden sample from a real date range.
+
+### Q45 Cross-check
+Question: Should validation compare the output with an external price reference?
+Alternatives:
+- No external dependency; a small manual cross-check
+- Automated comparison with an external price source
+- No external validation at all
+- Independent on-chain implementation as oracle
+Recommendation: No external dependency; a small manual cross-check.
+Answer: No external dependency; a small manual cross-check.
+
+### Q46 Acceptance
+Question: What must be true for #0002 to be considered done?
+Alternatives:
+- Backfill from first qualifying trade to latest complete UTC day; idempotent daily job; JSON CLI; tests and docs
+- Backfill plus daily job only; defer CLI
+- CLI export only on a limited date range
+- Other
+Recommendation: Backfill from first qualifying trade to latest complete UTC day; idempotent daily job; JSON CLI; tests and docs.
+Answer: Backfill from first qualifying trade to latest complete UTC day; idempotent daily job; JSON CLI; tests and docs.
+
+### Q47 Out of scope
+Question: What is explicitly out of scope?
+Alternatives:
+- No web UI/API, no real-time data, no other assets or chains, no trading
+- Also no documentation beyond the README
+- Include a minimal HTTP API
+- Other
+Recommendation: No web UI/API, no real-time data, no other assets or chains, no trading.
+Answer: No web UI/API, no real-time data, no other assets or chains, no trading.
+
+### Q48 Documentation
+Question: What documentation should be delivered?
+Alternatives:
+- README with setup, data model, CLI usage, S3 layout and scheduling; plus a data dictionary
+- README only
+- Minimal comments only
+- Full operations runbook and API reference
+Recommendation: README with setup, data model, CLI usage, S3 layout and scheduling; plus a data dictionary.
+Answer: Full operations runbook and API reference.
+
+### Q49 Classification
+Question: How should #0002 be classified for the changelog?
+Alternatives:
+- epic
+- story
+- task
+- docu
+- tech-debt
+Recommendation: epic.
+Answer: epic.
+
+### Q50 Final check
+Question: Are there any remaining constraints or corrections before the questionnaire is closed?
+Alternatives:
+- No additional constraints; the answers above are complete
+- I want to add a constraint
+- I want to revisit an earlier answer
+- Pause refinement; do not finalize yet
+Recommendation: No additional constraints; the answers above are complete.
+Answer: The AWS S3 dump is huge; favour a stream-based/partial-processing approach. Provide a progress bar with ETA for job completion (for both, the initial bootstrap load and the daily update).
+
