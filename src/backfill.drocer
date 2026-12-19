@@ -5,6 +5,7 @@ let config = @import("./config.drocer")
 let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")
 let files = @import("std/fs")
+let std_text = @import("std/text")
 let std_time = @import("std/time")
 
 let ParquetFile = record { pub id: i64 }
@@ -210,4 +211,42 @@ job backfill() {
         day = add_days(day, 1)
     }
     progress("backfill", completed, total_days, iso_date(last))
+}
+
+/// Read a local Parquet root and report the object and row counts.
+#[external]
+fn probe_fixture(root: string): string {
+    let store = files.object_store(root) catch {
+        return "object store error"
+    }
+    let listing = store.listing("", null) catch {
+        return "listing error"
+    }
+    mut let objects = 0
+    mut let rows = 0
+    for (entry in listing.objects) {
+        if (entry.path.ends_with(".parquet")) {
+            objects += 1
+            let blob = store.blob(entry.path) catch {
+                return "blob error"
+            }
+            let file = open_parquet(blob) catch {
+                return "open error"
+            }
+            let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
+                return "scan error"
+            }
+            for (batch in scanner) {
+                rows += length(batch)
+            }
+        }
+    }
+    return "objects=" + text.format_int(objects) + " rows=" + text.format_int(rows)
+}
+
+/// Report the fixture object and row counts through the job progress stream.
+#[external]
+job source_probe(root: string) {
+    let result = probe_fixture(root)
+    progress("source-probe", 1, 1, result)
 }
