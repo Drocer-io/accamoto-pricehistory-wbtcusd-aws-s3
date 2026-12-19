@@ -1,0 +1,24 @@
+[package]
+name = "wbtc_price_history"
+version = "0.1.0"
+edition = "2027"
+
+[data]
+default = "dev"
+
+[data.profiles.dev]
+dir = ".drocer/data/dev"
+mode = "development"
+
+[data.profiles.test]
+mode = "ephemeral"
+
+# A production profile takes its directory from the environment or the
+# deployment, never from the project tree:
+# [data.profiles.prod]
+# dir = "${DROCER_DATA}"
+# mode = "production"
+
+[quality]
+profile = "strict"
+coverage_min = 90

@@ -1,0 +1,6 @@
+//! wbtc_price_history: the application entry.
+
+/// `drocer run` calls main.
+fn main() {
+    @print("wbtc_price_history")
+}

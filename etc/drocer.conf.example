@@ -1,0 +1,2 @@
+# Deployment configuration template (R2.10). The deployment's own
+# etc/drocer.conf lives beside its data directory, not in the project.

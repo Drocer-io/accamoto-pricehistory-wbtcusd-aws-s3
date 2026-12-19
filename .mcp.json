@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "drocer": {
+      "command": "drocer",
+      "args": ["mcp"]
+    }
+  }
+}

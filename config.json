@@ -1,0 +1,73 @@
+{
+  "symbol": "WBTC/USD",
+  "interval": "1d",
+  "candle_timezone": "UTC",
+  "source_bucket": "aws-public-blockchain",
+  "source_prefix": "v1.0/eth",
+  "source_version": "v1.0",
+  "source_region": "us-east-2",
+  "source_tables": ["logs"],
+  "source_anonymous": true,
+  "token_symbols": ["WBTC", "USDC", "USDT"],
+  "token_addresses": [
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+  ],
+  "token_decimals": [8, 6, 6],
+  "pool_addresses": [
+    "0x004375dff511095cc5a197a54140a24efef3a416",
+    "0x0de0fa91b6dbab8c8503aaa2d1dfa91a192cb149",
+    "0x026babd2ae9379525030fc2574e39bc156c10583",
+    "0x9a772018fbd77fcd2d25657e5c547baff3fd7d16",
+    "0x99ac8ca7087fa4a2a1fb6357269965a2014abc35",
+    "0xcbfb0745b8489973bf7b334d54fdbd573df7ef3c",
+    "0xf98cf0d979cfbb780774f318e3da4f7317af50d7",
+    "0x56534741cd8b152df6d48adf7ac51f75169a83b2",
+    "0x9db9e0e53058c89e5b94e29621a205198648425b",
+    "0x5a59e4e647a3acc42b01715f3a1d271c1f7e7aeb"
+  ],
+  "pool_protocols": [
+    "uniswap_v2",
+    "uniswap_v2",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3",
+    "uniswap_v3"
+  ],
+  "pool_fees": [0, 0, 100, 500, 3000, 10000, 100, 500, 3000, 10000],
+  "pool_token0": [
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
+  ],
+  "pool_token1": [
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "0xdac17f958d2ee523a2206206994597c13d831ec7"
+  ],
+  "schedule_time": "02:00",
+  "schedule_timezone": "Europe/Berlin",
+  "correction_window_days": 7,
+  "backfill_start_date": "2020-05-01",
+  "algorithm_version": "1",
+  "json_precision": 8
+}

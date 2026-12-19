@@ -1,0 +1,6 @@
+# wbtc_price_history
+
+> A Drocer project. Start with `drocer runbook`, then `drocer context` and `drocer actions`.
+
+- [Agent notes](AGENTS.md): the layout and the commands.
+- The rules for this binary: `drocer runbook` (also Appendix F of the Drocer book).

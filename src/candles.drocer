@@ -1,0 +1,25 @@
+//! The daily WBTC/USD OHLC candle table.
+
+/// A finalized daily WBTC/USD OHLC candle with provenance.
+#[table(key = [date], kind = plain)]
+pub let Candle = record {
+    pub date: date,
+    pub open: decimal,
+    pub high: decimal,
+    pub low: decimal,
+    pub close: decimal,
+    pub volume_wbtc: decimal,
+    pub volume_usd: decimal,
+    pub vwap: decimal,
+    pub trade_count: i64,
+    pub first_trade_ref: string,
+    pub last_trade_ref: string,
+    pub source_partition: string,
+    pub source_version: string,
+    pub algorithm_version: string,
+}
+
+/// The logical key of a candle.
+pub let CandleKey = record {
+    pub date: date,
+}

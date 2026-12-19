@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "batch": "#0002",
+  "goal_id": null,
+  "harness": "mdboard",
+  "started_at": "2026-12-19T10:30:40Z",
+  "completed_at": null,
+  "removed_at": null,
+  "removed_by": null,
+  "reason": null,
+  "status": "active"
+}

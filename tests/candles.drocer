@@ -1,0 +1,32 @@
+let candles = @import("../src/candles.drocer")
+
+#[test]
+#[read]
+#[write]
+fn candle_round_trips() {
+    let table = @table(candles.Candle)
+    let day: date = "2025-01-01"
+    let row = candles.Candle {
+        date: day,
+        open: 1.005,
+        high: 1.015,
+        low: 0.995,
+        close: 1.010,
+        volume_wbtc: 2.5,
+        volume_usd: 2.525,
+        vwap: 1.010,
+        trade_count: 3,
+        first_trade_ref: "block:1 tx:0x1 log:0",
+        last_trade_ref: "block:2 tx:0x2 log:1",
+        source_partition: "v1.0/eth/logs/date=2025-01-01",
+        source_version: "v1.0",
+        algorithm_version: "1",
+    }
+    table.append(row)
+    let key = candles.CandleKey { date: day }
+    assert(table.exists(key))
+    let stored = table.get(key)!!
+    assert(stored.close == 1.010)
+    assert(stored.trade_count == 3)
+    assert(stored.algorithm_version == "1")
+}
