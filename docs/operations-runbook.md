@@ -201,6 +201,7 @@ imports, row and batch types are typed, and both job forms see module imports an
 `progress`. The project now uses `std/parquet` in `src/source.drocer`; the earlier local wrapper has
 been removed. Named time zones are not in Drocer; systemd owns Europe/Berlin.
 
-The first-slice reader still has no filters or predicate pushdown. A real-date seven-day projected
-read of the AWS logs object currently stops with `E7101: Io`; the footer/schema and block-number-only
-reads work. See [golden-sample.md](golden-sample.md) for the recorded attempts and the follow-up.
+The first-slice reader still has no filters or predicate pushdown. A direct S3 projected read of the
+large AWS logs objects currently stops with `E7101: Io`; the same objects scan locally. See
+[feature request 0008](feature-requests/0008-s3-projected-parquet-read.md) and
+[golden-sample.md](golden-sample.md). The production backfill/daily path is blocked on that fix.

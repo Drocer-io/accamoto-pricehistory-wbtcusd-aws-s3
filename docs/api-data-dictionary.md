@@ -145,6 +145,7 @@ fs` and a read root. Secrets are environment variables, not config fields.
 | `backfill` | job | none | `fs,net` | date cursor in job checkpoint `"done"`; candles upserted; progress per date |
 | `daily_update` | job | optional positional `target` date | `fs,net` | 7-day window ending at target (default previous UTC day); checkpoint `"failures"` |
 | `source_probe` | job | positional local/S3 object-store root | `fs,net` | progress item `objects=N rows=M` |
+| `golden_sample` | job | positional UTC date and local Parquet directory | `fs,net` | upserts one candle; then use the normal export |
 
 Jobs are invoked by their snake_case entry name; arguments are positional after `--`. Commands use
 flags. The source probe is a local `file://` or S3 root test helper. The backfill cursor is
@@ -164,5 +165,6 @@ seed is applied with `drocer apply seed export_candles`.
 Drocer 0.9.0 (#4407) resolves the Parquet shape/typing and job/progress integration gaps; the shared
 reader is now `src/source.drocer` with a private `#[derive(Parquet)]` row shape. Drocer time zones
 are UTC-only; systemd owns Europe/Berlin. The source object-store API has no Parquet predicate
-pushdown and reads projected column pages. A real-date seven-day projected read currently stops with
-`E7101: Io`. The backfill/date cursor is date-level, not batch-level.
+pushdown and reads projected column pages. A direct S3 projected read of the large AWS logs objects currently stops with
+`E7101: Io`; the local file and the `golden_sample` job scan the same objects (see
+[feature request 0008](feature-requests/0008-s3-projected-parquet-read.md)). The backfill/date cursor is date-level, not batch-level.

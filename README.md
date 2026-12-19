@@ -145,6 +145,11 @@ drocer run daily_update --grant fs,net -- 2020-05-05
 
 # Local fixture probe
 drocer run source_probe --grant fs,net -- "file://$PWD/tests/fixtures"
+
+# Local real-date sample from a downloaded AWS object (verification helper)
+DROCER_FS_READ_ROOTS="$PWD:/tmp/wbtc-golden" \
+  drocer run golden_sample --grant fs,net -- 2020-07-01 "file:///tmp/wbtc-golden"
+drocer run export-wbtc-ohlc --grant fs --from 2020-07-01 --to 2020-07-01
 ```
 
 The exporter requires the configuration read and therefore `--grant fs`. `--from`/`--to` are
@@ -175,9 +180,10 @@ The real-date sample and manual cross-check are in [docs/golden-sample.md](docs/
 
 ## Known limits and feature requests
 
-- The first-slice Parquet reader has no filters or predicate pushdown and reads projected column pages;
-  a real-date seven-day projected read of the AWS logs object currently stops with `E7101: Io` (see
-  [docs/golden-sample.md](docs/golden-sample.md)). The block-number-only and footer/schema reads work.
+- The first-slice Parquet reader has no filters or predicate pushdown and reads projected column pages.
+  A direct S3 projected read of the large AWS logs objects stops with `E7101: Io`; the same objects
+  scan locally. This is [feature request 0008](docs/feature-requests/0008-s3-projected-parquet-read.md).
+  The verified [2020-07-01 golden sample](docs/golden-sample.md) was produced from a downloaded object.
 - Named time zones are not implemented in Drocer; Europe/Berlin is owned by systemd.
 - The daily job tracks three consecutive incomplete runs in its checkpoint and panics on the third,
   which triggers the systemd failure alert. An unavailable day is left without a candle and retried

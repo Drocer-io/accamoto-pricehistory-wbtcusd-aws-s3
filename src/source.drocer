@@ -28,7 +28,7 @@ let log_columns = [
     "block_number",
     "date",
 ]
-let batch_rows = 512
+let batch_rows = 64
 
 fn format_date(day: date): string {
     return time.format_rfc3339(time.start_of_day(day)).take(10)
@@ -105,17 +105,12 @@ pub let DayResult = record {
     pub acc: uniswap.TradeAccumulator,
 }
 
-/// Streams the configured logs for one UTC date and returns its running candle state.
-#[external]
-pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
-    let listed = log_files(day, cfg) catch {
+fn scan_files(paths: [string], root: string, region: ?string, cfg: config.AppConfig): DayResult {
+    let store = files.object_store(root, region = region) catch {
         return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
     }
     mut let acc = uniswap.empty_trade_accumulator()
-    for (path in listed) {
-        let store = files.object_store(source_url(cfg), region = cfg.source.region) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
+    for (path in paths) {
         let blob = store.blob(path) catch {
             return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
         }
@@ -135,6 +130,36 @@ pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
         }
     }
     return DayResult { available: true, acc: acc }
+}
+
+fn local_log_files(root: string): [string] ! E7302 {
+    let store = try files.object_store(root)
+    let listing = try store.listing("", null)
+    mut let paths = []
+    for (entry in listing.objects) {
+        if (entry.path.ends_with(".parquet")) {
+            paths.push(entry.path)
+        }
+    }
+    return paths
+}
+
+/// Streams the configured logs for one UTC date and returns its running candle state.
+#[external]
+pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
+    let listed = log_files(day, cfg) catch {
+        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+    }
+    return scan_files(listed, source_url(cfg), cfg.source.region, cfg)
+}
+
+/// Scans a local directory of Parquet logs with the same projection and decoder.
+#[external]
+pub fn ingest_local(root: string, cfg: config.AppConfig): DayResult {
+    let listed = local_log_files(root) catch {
+        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+    }
+    return scan_files(listed, root, null, cfg)
 }
 
 /// Report the fixture object and row counts through the job progress stream.

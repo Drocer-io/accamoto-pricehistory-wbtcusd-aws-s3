@@ -1,0 +1,24 @@
+//! Local real-date sample helper for the downloaded AWS logs object.
+
+let candles = @import("./candles.drocer")
+let config = @import("./config.drocer")
+let source = @import("./source.drocer")
+let uniswap = @import("./uniswap.drocer")
+
+/// Compute and store one day's candle from a local directory of downloaded AWS logs.
+#[read]
+#[write]
+#[external]
+job golden_sample(day: date, root: string) {
+    let cfg = try config.load_config()
+    let outcome = source.ingest_local(root, cfg)
+    if (not outcome.available) {
+        @panic("local parquet source unavailable")
+    }
+    let candle = uniswap.accumulator_candle(outcome.acc, day, cfg)
+    if (candle is null) {
+        @panic("no qualifying swaps for the date")
+    }
+    let _ = candles.upsert_candle(candle)
+    progress("golden-sample", 1, 1, "stored " + text.format_int(candle.trade_count) + " trades")
+}
