@@ -24,10 +24,8 @@ pub let CandleKey = record {
     pub date: date,
 }
 
-// Table references under src/ resolve to the `src` namespace, while direct
-// references from seeds/tests resolve to the package namespace (feature
-// request 0006). These helpers are the single access path so seeds, tests,
-// ingestion and export all use the same table.
+// These helpers are the single candle-table access path for seeds, tests,
+// ingestion and export. The root-package table is wbtc_price_history.candle.
 
 /// Appends one candle to the project's candle table.
 #[write]

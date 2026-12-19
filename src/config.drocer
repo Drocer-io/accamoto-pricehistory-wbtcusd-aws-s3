@@ -1,6 +1,9 @@
 //! Versioned project configuration.
 
+let files = @import("std/fs")
+
 /// A token used by the WBTC/USD market.
+#[derive(Json)]
 pub let Token = record {
     pub symbol: string,
     pub address: string,
@@ -8,6 +11,7 @@ pub let Token = record {
 }
 
 /// A liquidity pool that contributes qualifying swaps.
+#[derive(Json)]
 pub let Pool = record {
     pub address: string,
     pub protocol: string,
@@ -17,6 +21,7 @@ pub let Pool = record {
 }
 
 /// The AWS Public Blockchain Data source settings.
+#[derive(Json)]
 pub let Source = record {
     pub bucket: string,
     pub prefix: string,
@@ -27,12 +32,14 @@ pub let Source = record {
 }
 
 /// The daily schedule settings.
+#[derive(Json)]
 pub let Schedule = record {
     pub time: string,
     pub timezone: string,
 }
 
 /// The parsed, structured project configuration.
+#[derive(Json)]
 pub let AppConfig = record {
     pub symbol: string,
     pub interval: string,
@@ -47,96 +54,14 @@ pub let AppConfig = record {
     pub json_precision: i64,
 }
 
-// The JSON model is flat because the current runtime loses nested record model
-// descriptors when json.decode is called across modules. The source file keeps
-// related values next to each other, and parse_config rebuilds the records.
-#[derive(Json)]
-let RawConfig = record {
-    symbol: string,
-    interval: string,
-    candle_timezone: string,
-    source_bucket: string,
-    source_prefix: string,
-    source_version: string,
-    source_region: string,
-    source_tables: [string],
-    source_anonymous: bool,
-    token_symbols: [string],
-    token_addresses: [string],
-    token_decimals: [i64],
-    pool_addresses: [string],
-    pool_protocols: [string],
-    pool_fees: [i64],
-    pool_token0: [string],
-    pool_token1: [string],
-    schedule_time: string,
-    schedule_timezone: string,
-    correction_window_days: i64,
-    backfill_start_date: string,
-    algorithm_version: string,
-    json_precision: i64,
-}
-
-fn as_tokens(raw: RawConfig): [Token] {
-    assert(length(raw.token_symbols) == length(raw.token_addresses))
-    assert(length(raw.token_symbols) == length(raw.token_decimals))
-    mut let tokens = []
-    mut let index = 0
-    while (index < length(raw.token_symbols)) {
-        tokens.push(Token {
-            symbol: raw.token_symbols[index],
-            address: raw.token_addresses[index],
-            decimals: raw.token_decimals[index],
-        })
-        index += 1
-    }
-    return tokens
-}
-
-fn as_pools(raw: RawConfig): [Pool] {
-    assert(length(raw.pool_addresses) == length(raw.pool_protocols))
-    assert(length(raw.pool_addresses) == length(raw.pool_fees))
-    assert(length(raw.pool_addresses) == length(raw.pool_token0))
-    assert(length(raw.pool_addresses) == length(raw.pool_token1))
-    mut let pools = []
-    mut let index = 0
-    while (index < length(raw.pool_addresses)) {
-        pools.push(Pool {
-            address: raw.pool_addresses[index],
-            protocol: raw.pool_protocols[index],
-            fee: raw.pool_fees[index],
-            token0: raw.pool_token0[index],
-            token1: raw.pool_token1[index],
-        })
-        index += 1
-    }
-    return pools
-}
-
 /// Parses the versioned project configuration from JSON text.
 pub fn parse_config(text: string): AppConfig {
-    let raw = json.decode(text, RawConfig)
-    return AppConfig {
-        symbol: raw.symbol,
-        interval: raw.interval,
-        candle_timezone: raw.candle_timezone,
-        source: Source {
-            bucket: raw.source_bucket,
-            prefix: raw.source_prefix,
-            version: raw.source_version,
-            region: raw.source_region,
-            tables: raw.source_tables,
-            anonymous: raw.source_anonymous,
-        },
-        tokens: as_tokens(raw),
-        pools: as_pools(raw),
-        schedule: Schedule {
-            time: raw.schedule_time,
-            timezone: raw.schedule_timezone,
-        },
-        correction_window_days: raw.correction_window_days,
-        backfill_start_date: raw.backfill_start_date,
-        algorithm_version: raw.algorithm_version,
-        json_precision: raw.json_precision,
-    }
+    return json.decode(text, AppConfig)
+}
+
+/// Loads the versioned project configuration from config.json.
+#[external]
+pub fn load_config(): AppConfig ! E7101 {
+    let text = try files.read_text("config.json")
+    return parse_config(text)
 }

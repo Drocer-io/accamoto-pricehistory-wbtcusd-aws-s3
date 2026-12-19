@@ -1,15 +1,10 @@
 //! JSON export for the daily WBTC/USD OHLC dataset.
 
 let candles = @import("./candles.drocer")
+let config = @import("./config.drocer")
 let std_time = @import("std/time")
 
 let schema_version = "1"
-let symbol = "WBTC/USD"
-let interval = "1d"
-let candle_timezone = "UTC"
-let source_uri = "s3://aws-public-blockchain/v1.0/eth"
-let algorithm_version = "1"
-let json_precision = 8
 
 fn format_date_parts(year: i64, month: i64, day: i64): string {
     let y = text.pad_start(text.format_int(year), 4, "0")
@@ -49,20 +44,20 @@ fn gap_dates(rows: [candles.Candle]): [date] {
     return gaps
 }
 
-fn candle_json(row: candles.Candle): string {
+fn candle_json(row: candles.Candle, precision: i64): string {
     let date_text = format_date(row.date)
-    let open = text.format_decimal(row.open, json_precision)
-    let high = text.format_decimal(row.high, json_precision)
-    let low = text.format_decimal(row.low, json_precision)
-    let close = text.format_decimal(row.close, json_precision)
-    let volume_wbtc = text.format_decimal(row.volume_wbtc, json_precision)
-    let volume_usd = text.format_decimal(row.volume_usd, json_precision)
-    let vwap = text.format_decimal(row.vwap, json_precision)
+    let open = text.format_decimal(row.open, precision)
+    let high = text.format_decimal(row.high, precision)
+    let low = text.format_decimal(row.low, precision)
+    let close = text.format_decimal(row.close, precision)
+    let volume_wbtc = text.format_decimal(row.volume_wbtc, precision)
+    let volume_usd = text.format_decimal(row.volume_usd, precision)
+    let vwap = text.format_decimal(row.vwap, precision)
     return "{{\"date\":\"{date_text}\",\"open\":{open},\"high\":{high},\"low\":{low},\"close\":{close},\"volume_wbtc\":{volume_wbtc},\"volume_usd\":{volume_usd},\"vwap\":{vwap},\"trade_count\":{row.trade_count}}}"
 }
 
 /// Renders the export document from already-selected candles.
-pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, generated_at: string): string {
+pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, generated_at: string, cfg: config.AppConfig): string {
     mut let selected = []
     for (row in rows) {
         if (in_range(row.date, from_day, to_day)) {
@@ -70,6 +65,7 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
         }
     }
     let gaps = gap_dates(selected)
+    let source = "s3://" + cfg.source.bucket + "/" + cfg.source.prefix
     mut let gap_parts = []
     for (gap in gaps) {
         let gap_text = format_date(gap)
@@ -77,17 +73,17 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
     }
     mut let candle_parts = []
     for (row in selected) {
-        candle_parts.push(candle_json(row))
+        candle_parts.push(candle_json(row, cfg.json_precision))
     }
     let gaps_json = text.join(gap_parts, ",")
     let candles_json = text.join(candle_parts, ",")
-    return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{symbol}\",\"interval\":\"{interval}\",\"timezone\":\"{candle_timezone}\",\"generatedAt\":\"{generated_at}\",\"source\":\"{source_uri}\",\"algorithmVersion\":\"{algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
+    return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{cfg.symbol}\",\"interval\":\"{cfg.interval}\",\"timezone\":\"{cfg.candle_timezone}\",\"generatedAt\":\"{generated_at}\",\"source\":\"{source}\",\"algorithmVersion\":\"{cfg.algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
 }
 
-/// Build the export document from the current candle table.
+/// Build the export document from the current candle table and project configuration.
 #[read]
 #[clock]
-pub fn export_document(from: ?date, to: ?date): string {
+pub fn export_document(from: ?date, to: ?date, cfg: config.AppConfig): string {
     let rows = candles.read_candles()
-    return render_json(rows, from, to, time.format_rfc3339(time.now()))
+    return render_json(rows, from, to, time.format_rfc3339(time.now()), cfg)
 }

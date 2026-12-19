@@ -1,6 +1,6 @@
 let config = @import("../src/config.drocer")
 
-let body = "{{\"symbol\":\"T\",\"interval\":\"1d\",\"candle_timezone\":\"UTC\",\"source_bucket\":\"b\",\"source_prefix\":\"p\",\"source_version\":\"v\",\"source_region\":\"r\",\"source_tables\":[\"logs\"],\"source_anonymous\":true,\"token_symbols\":[\"WBTC\"],\"token_addresses\":[\"0xa\"],\"token_decimals\":[8],\"pool_addresses\":[\"0xp\"],\"pool_protocols\":[\"uniswap_v2\"],\"pool_fees\":[0],\"pool_token0\":[\"0xa\"],\"pool_token1\":[\"0xb\"],\"schedule_time\":\"02:00\",\"schedule_timezone\":\"Europe/Berlin\",\"correction_window_days\":7,\"backfill_start_date\":\"2020-05-01\",\"algorithm_version\":\"1\",\"json_precision\":8}}"
+let body = "{{\"symbol\":\"T\",\"interval\":\"1d\",\"candle_timezone\":\"UTC\",\"source\":{{\"bucket\":\"b\",\"prefix\":\"p\",\"version\":\"v\",\"region\":\"r\",\"tables\":[\"logs\"],\"anonymous\":true}},\"tokens\":[{{\"symbol\":\"WBTC\",\"address\":\"0xa\",\"decimals\":8}}],\"pools\":[{{\"address\":\"0xp\",\"protocol\":\"uniswap_v2\",\"fee\":0,\"token0\":\"0xa\",\"token1\":\"0xb\"}}],\"schedule\":{{\"time\":\"02:00\",\"timezone\":\"Europe/Berlin\"}},\"correction_window_days\":7,\"backfill_start_date\":\"2020-05-01\",\"algorithm_version\":\"1\",\"json_precision\":8}}"
 
 #[test]
 fn parses_versioned_config() {

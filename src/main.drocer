@@ -1,6 +1,8 @@
 //! wbtc_price_history: the application entry.
 
+let config = @import("./config.drocer")
 let export = @import("./export.drocer")
+let files = @import("std/fs")
 
 /// `drocer run` calls main.
 fn main() {
@@ -11,6 +13,12 @@ fn main() {
 #[command]
 #[read]
 #[clock]
-fn export_wbtc_ohlc(from: ?date = null, to: ?date = null): string {
-    return export.export_document(from, to)
+#[external]
+fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): string ! E7101 {
+    let cfg = try config.load_config()
+    let document = export.export_document(from, to, cfg)
+    if (out is not null) {
+        let _ = try files.write_text(out, document)
+    }
+    return document
 }
