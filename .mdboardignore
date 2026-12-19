@@ -1,0 +1,11 @@
+# Paths never copied to a public mirror.
+.mdboard/
+.mdboardignore
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.DS_Store
+.idea/
+.vscode/
