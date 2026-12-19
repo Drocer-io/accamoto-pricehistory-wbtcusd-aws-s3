@@ -1,0 +1,127 @@
+//! Streaming S3 Parquet access to the AWS Public Blockchain Data logs.
+
+let config = @import("./config.drocer")
+let uniswap = @import("./uniswap.drocer")
+let files = @import("std/fs")
+let pq = @import("std/parquet")
+let std_text = @import("std/text")
+
+let log_columns = [
+    "address",
+    "topics",
+    "data",
+    "transaction_index",
+    "log_index",
+    "transaction_hash",
+    "block_number",
+    "date",
+]
+let batch_rows = 512
+
+/// The projected fields of one AWS Ethereum logs row.
+#[derive(Parquet)]
+let LogRow = record {
+    pub address: string,
+    pub topics: [string],
+    pub data: string,
+    pub transaction_index: i64,
+    pub log_index: i64,
+    pub transaction_hash: string,
+    pub block_number: i64,
+    pub date: string,
+}
+
+fn format_date(day: date): string {
+    return time.format_rfc3339(time.start_of_day(day)).take(10)
+}
+
+/// The configured S3 root for the logs table.
+fn source_url(cfg: config.AppConfig): string {
+    return "s3://" + cfg.source.bucket + "/" + cfg.source.prefix + "/logs"
+}
+
+/// Lists the Parquet objects under a store root and prefix.
+#[external]
+fn list_log_files(root: string, prefix: string, region: ?string): [string] ! E7302 {
+    let store = try files.object_store(root, region = region)
+    let listing = try store.listing(prefix, null)
+    mut let paths = []
+    for (entry in listing.objects) {
+        if (entry.path.ends_with(".parquet")) {
+            paths.push(entry.path)
+        }
+    }
+    return paths
+}
+
+/// Lists the configured logs objects for one UTC date.
+#[external]
+fn log_files(day: date, cfg: config.AppConfig): [string] ! E7302 {
+    let prefix = "date=" + format_date(day) + "/"
+    return list_log_files(source_url(cfg), prefix, cfg.source.region)
+}
+
+fn is_pool(address: string, cfg: config.AppConfig): bool {
+    for (pool in cfg.pools) {
+        if (std_text.equals_ignore_ascii_case(pool.address, address)) {
+            return true
+        }
+    }
+    return false
+}
+
+/// Filters a Parquet batch to logs emitted by configured pools.
+fn qualifying_logs(batch: [LogRow], cfg: config.AppConfig): [uniswap.Log] {
+    mut let logs = []
+    for (row in batch) {
+        if (is_pool(row.address, cfg)) {
+            logs.push(uniswap.Log {
+                address: row.address,
+                topics: row.topics,
+                data: row.data,
+                transaction_index: row.transaction_index,
+                log_index: row.log_index,
+                transaction_hash: row.transaction_hash,
+                block_number: row.block_number,
+                date: row.date,
+            })
+        }
+    }
+    return logs
+}
+
+/// The outcome of reading one UTC date: availability plus the running candle state.
+pub let DayResult = record {
+    pub available: bool,
+    pub acc: uniswap.TradeAccumulator,
+}
+
+/// Streams the configured logs for one UTC date and returns its running candle state.
+#[external]
+pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
+    let listed = log_files(day, cfg) catch {
+        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+    }
+    mut let acc = uniswap.empty_trade_accumulator()
+    for (path in listed) {
+        let store = files.object_store(source_url(cfg), region = cfg.source.region) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let blob = store.blob(path) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let file = pq.open(blob) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
+            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+        }
+        for (batch in scanner) {
+            let logs = qualifying_logs(batch, cfg)
+            for (log in logs) {
+                acc = uniswap.apply_log(acc, log, cfg)
+            }
+        }
+    }
+    return DayResult { available: true, acc: acc }
+}

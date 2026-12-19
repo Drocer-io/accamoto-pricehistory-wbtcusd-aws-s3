@@ -35,6 +35,34 @@ pub fn append_candle(row: Candle): Candle {
     return row
 }
 
+/// Upserts one candle by date, preserving its provenance.
+#[read]
+#[write]
+pub fn upsert_candle(row: Candle): Candle {
+    let table = @table(Candle)
+    let key = CandleKey { date: row.date }
+    if (table.exists(key)) {
+        table.update(key, set = {
+            open: row.open,
+            high: row.high,
+            low: row.low,
+            close: row.close,
+            volume_wbtc: row.volume_wbtc,
+            volume_usd: row.volume_usd,
+            vwap: row.vwap,
+            trade_count: row.trade_count,
+            first_trade_ref: row.first_trade_ref,
+            last_trade_ref: row.last_trade_ref,
+            source_partition: row.source_partition,
+            source_version: row.source_version,
+            algorithm_version: row.algorithm_version,
+        })
+        return row
+    }
+    table.append(row)
+    return row
+}
+
 let read_limit = 1_000_000
 
 /// Reads all candles in date order.

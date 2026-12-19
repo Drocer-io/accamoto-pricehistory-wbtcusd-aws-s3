@@ -1,0 +1,93 @@
+//! Historical backfill of daily WBTC/USD candles from the S3 logs.
+
+let candles = @import("./candles.drocer")
+let config = @import("./config.drocer")
+let source = @import("./source.drocer")
+let uniswap = @import("./uniswap.drocer")
+let std_time = @import("std/time")
+
+fn iso_date(day: date): string {
+    let year = text.pad_start(text.format_int(time.year(day)), 4, "0")
+    let month = text.pad_start(text.format_int(time.month(day)), 2, "0")
+    let month_day = text.pad_start(text.format_int(time.day(day)), 2, "0")
+    return year + "-" + month + "-" + month_day
+}
+
+fn date_from_text(value: string): date {
+    return time.date_of(time.parse_rfc3339(value + "T00:00:00Z"))
+}
+
+fn add_days(day: date, count: i64): date {
+    return std_time.date_add_days(day, count)
+}
+
+fn days_between(first: date, last: date): i64 {
+    mut let count = 0
+    mut let day = first
+    while (day < last) {
+        day = std_time.date_add_days(day, 1)
+        count += 1
+    }
+    return count
+}
+
+fn previous_utc_day(): date {
+    return std_time.date_add_days(time.date_of(time.now()), -1)
+}
+
+#[external]
+fn backfill_config(): config.AppConfig {
+    let loaded = config.load_config() catch {
+        @panic("config.json could not be read")
+    }
+    return loaded
+}
+
+#[external]
+fn backfill_ingest(day: date, cfg: config.AppConfig): source.DayResult {
+    return source.ingest_day(day, cfg)
+}
+
+fn backfill_candle(acc: uniswap.TradeAccumulator, day: date, cfg: config.AppConfig): ?candles.Candle {
+    return uniswap.accumulator_candle(acc, day, cfg)
+}
+
+#[read]
+#[write]
+fn backfill_store(row: candles.Candle) {
+    let _ = candles.upsert_candle(row)
+}
+
+/// Backfill every UTC date from the configured start through the latest complete day.
+#[read]
+#[write]
+#[external]
+job backfill() {
+    let cfg = backfill_config()
+    let first = date_from_text(cfg.backfill_start_date)
+    let last = previous_utc_day()
+    let done_text = checkpoint.get("done")
+    mut let day = first
+    if (done_text is not null) {
+        day = add_days(date_from_text(done_text), 1)
+    }
+    if (day > last) { return }
+    let total_days = days_between(day, last) + 1
+    mut let completed = 0
+    while (day <= last) {
+        progress("backfill", completed, total_days, iso_date(day))
+        let outcome = backfill_ingest(day, cfg)
+        if (not outcome.available) {
+            warn("ingest", "backfill source unavailable", { day: iso_date(day) })
+            return
+        }
+        let candle = backfill_candle(outcome.acc, day, cfg)
+        if (candle is not null) {
+            backfill_store(candle)
+        }
+        checkpoint.set("done", iso_date(day))
+        completed += 1
+        day = add_days(day, 1)
+    }
+    progress("backfill", completed, total_days, iso_date(last))
+}

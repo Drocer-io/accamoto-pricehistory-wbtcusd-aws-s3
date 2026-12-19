@@ -30,3 +30,37 @@ fn candle_round_trips() {
     assert(stored.trade_count == 3)
     assert(stored.algorithm_version == "1")
 }
+
+fn sample_candle(close: decimal): candles.Candle {
+    let day: date = "2025-01-01"
+    return candles.Candle {
+        date: day,
+        open: 1.0,
+        high: 2.0,
+        low: 0.5,
+        close: close,
+        volume_wbtc: 2.5,
+        volume_usd: 2.525,
+        vwap: 1.01,
+        trade_count: 3,
+        first_trade_ref: "block:1 tx:0x1 log:0",
+        last_trade_ref: "block:2 tx:0x2 log:1",
+        source_partition: "v1.0/eth/logs/date=2025-01-01",
+        source_version: "v1.0",
+        algorithm_version: "1",
+    }
+}
+
+#[test]
+#[read]
+#[write]
+fn upserts_a_candle() {
+    candles.append_candle(sample_candle(1.010))
+    candles.upsert_candle(sample_candle(1.020))
+    let table = @table(candles.Candle)
+    let day: date = "2025-01-01"
+    let stored = table.get(candles.CandleKey { date: day })!!
+    assert(stored.close == 1.020)
+    assert(stored.trade_count == 3)
+    assert(stored.algorithm_version == "1")
+}

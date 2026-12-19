@@ -190,49 +190,168 @@ fn decode_trade(log: Log, cfg: config.AppConfig): ?Trade {
     return null
 }
 
-/// Builds the UTC daily candle from the logs of one date, or null when the day has no qualifying swaps.
-pub fn candle_for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles.Candle {
-    mut let trades = []
-    for (log in logs) {
-        let trade = decode_trade(log, cfg)
-        if (trade is not null) {
-            trades.push(trade)
-        }
+/// The incrementally built state for one UTC day's qualifying swaps.
+pub let TradeAccumulator = record {
+    pub trade_count: i64,
+    pub high: decimal,
+    pub low: decimal,
+    pub volume_wbtc: decimal,
+    pub volume_usd: decimal,
+    pub first_block: i64,
+    pub first_transaction_index: i64,
+    pub first_log_index: i64,
+    pub first_price: decimal,
+    pub first_ref: string,
+    pub last_block: i64,
+    pub last_transaction_index: i64,
+    pub last_log_index: i64,
+    pub last_price: decimal,
+    pub last_ref: string,
+}
+
+fn format_date(day: date): string {
+    return time.format_rfc3339(time.start_of_day(day)).take(10)
+}
+
+fn trade_before(trade: Trade, block: i64, transaction_index: i64, log_index: i64): bool {
+    if (trade.block_number != block) { return trade.block_number < block }
+    if (trade.transaction_index != transaction_index) { return trade.transaction_index < transaction_index }
+    return trade.log_index < log_index
+}
+
+fn trade_after(trade: Trade, block: i64, transaction_index: i64, log_index: i64): bool {
+    if (trade.block_number != block) { return trade.block_number > block }
+    if (trade.transaction_index != transaction_index) { return trade.transaction_index > transaction_index }
+    return trade.log_index > log_index
+}
+
+fn first_trade_accumulator(trade: Trade): TradeAccumulator {
+    return TradeAccumulator {
+        trade_count: 1,
+        high: trade.price,
+        low: trade.price,
+        volume_wbtc: trade.wbtc_amount,
+        volume_usd: trade.quote_amount,
+        first_block: trade.block_number,
+        first_transaction_index: trade.transaction_index,
+        first_log_index: trade.log_index,
+        first_price: trade.price,
+        first_ref: trade.reference,
+        last_block: trade.block_number,
+        last_transaction_index: trade.transaction_index,
+        last_log_index: trade.log_index,
+        last_price: trade.price,
+        last_ref: trade.reference,
     }
-    if (length(trades) == 0) { return null }
-    let sorted = sort_by(trades, [Trade.block_number, Trade.transaction_index, Trade.log_index])
-    mut let open = sorted[0].price
-    mut let high = open
-    mut let low = open
-    mut let close = open
-    mut let volume_wbtc = 0.0
-    mut let volume_usd = 0.0
-    mut let trade_count = 0
-    for (trade in sorted) {
-        if (trade.price > high) { high = trade.price }
-        if (trade.price < low) { low = trade.price }
-        close = trade.price
-        volume_wbtc += trade.wbtc_amount
-        volume_usd += trade.quote_amount
-        trade_count += 1
+}
+
+fn apply_trade(acc: TradeAccumulator, trade: Trade): TradeAccumulator {
+    if (acc.trade_count == 0) {
+        return first_trade_accumulator(trade)
     }
-    let last_index = length(sorted) - 1
-    let day_date = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
-    return candles.Candle {
-        date: day_date,
-        open: open,
+    mut let high = acc.high
+    if (trade.price > high) { high = trade.price }
+    mut let low = acc.low
+    if (trade.price < low) { low = trade.price }
+    mut let first_block = acc.first_block
+    mut let first_transaction_index = acc.first_transaction_index
+    mut let first_log_index = acc.first_log_index
+    mut let first_price = acc.first_price
+    mut let first_ref = acc.first_ref
+    if (trade_before(trade, first_block, first_transaction_index, first_log_index)) {
+        first_block = trade.block_number
+        first_transaction_index = trade.transaction_index
+        first_log_index = trade.log_index
+        first_price = trade.price
+        first_ref = trade.reference
+    }
+    mut let last_block = acc.last_block
+    mut let last_transaction_index = acc.last_transaction_index
+    mut let last_log_index = acc.last_log_index
+    mut let last_price = acc.last_price
+    mut let last_ref = acc.last_ref
+    if (trade_after(trade, last_block, last_transaction_index, last_log_index)) {
+        last_block = trade.block_number
+        last_transaction_index = trade.transaction_index
+        last_log_index = trade.log_index
+        last_price = trade.price
+        last_ref = trade.reference
+    }
+    return TradeAccumulator {
+        trade_count: acc.trade_count + 1,
         high: high,
         low: low,
-        close: close,
-        volume_wbtc: volume_wbtc,
-        volume_usd: volume_usd,
-        vwap: volume_usd.divide(volume_wbtc, 18),
-        trade_count: trade_count,
-        first_trade_ref: sorted[0].reference,
-        last_trade_ref: sorted[last_index].reference,
-        source_partition: cfg.source.prefix + "/logs/date=" + day,
+        volume_wbtc: acc.volume_wbtc + trade.wbtc_amount,
+        volume_usd: acc.volume_usd + trade.quote_amount,
+        first_block: first_block,
+        first_transaction_index: first_transaction_index,
+        first_log_index: first_log_index,
+        first_price: first_price,
+        first_ref: first_ref,
+        last_block: last_block,
+        last_transaction_index: last_transaction_index,
+        last_log_index: last_log_index,
+        last_price: last_price,
+        last_ref: last_ref,
+    }
+}
+
+/// The empty aggregation state.
+pub fn empty_trade_accumulator(): TradeAccumulator {
+    return TradeAccumulator {
+        trade_count: 0,
+        high: 0.0,
+        low: 0.0,
+        volume_wbtc: 0.0,
+        volume_usd: 0.0,
+        first_block: 0,
+        first_transaction_index: 0,
+        first_log_index: 0,
+        first_price: 0.0,
+        first_ref: "",
+        last_block: 0,
+        last_transaction_index: 0,
+        last_log_index: 0,
+        last_price: 0.0,
+        last_ref: "",
+    }
+}
+
+/// Applies one log to the streaming state, ignoring logs that are not qualifying swaps.
+pub fn apply_log(acc: TradeAccumulator, log: Log, cfg: config.AppConfig): TradeAccumulator {
+    let trade = decode_trade(log, cfg)
+    if (trade is null) { return acc }
+    return apply_trade(acc, trade)
+}
+
+/// Builds the final candle from an aggregation state, or null when there were no qualifying swaps.
+pub fn accumulator_candle(acc: TradeAccumulator, day: date, cfg: config.AppConfig): ?candles.Candle {
+    if (acc.trade_count == 0) { return null }
+    return candles.Candle {
+        date: day,
+        open: acc.first_price,
+        high: acc.high,
+        low: acc.low,
+        close: acc.last_price,
+        volume_wbtc: acc.volume_wbtc,
+        volume_usd: acc.volume_usd,
+        vwap: acc.volume_usd.divide(acc.volume_wbtc, 18),
+        trade_count: acc.trade_count,
+        first_trade_ref: acc.first_ref,
+        last_trade_ref: acc.last_ref,
+        source_partition: cfg.source.prefix + "/logs/date=" + format_date(day),
         source_version: cfg.source.version,
         algorithm_version: cfg.algorithm_version,
     }
+}
+
+/// Builds the UTC daily candle from the logs of one date, or null when the day has no qualifying swaps.
+pub fn candle_for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles.Candle {
+    mut let acc = empty_trade_accumulator()
+    for (log in logs) {
+        acc = apply_log(acc, log, cfg)
+    }
+    let day_date = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
+    return accumulator_candle(acc, day_date, cfg)
 }
 
