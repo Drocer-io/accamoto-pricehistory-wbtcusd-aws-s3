@@ -1,0 +1,12 @@
+[actors.owner]
+kind = "human"
+display_name = "Karolin Pinnecke"
+role = "maintainer"
+email = "hello@accamoto.com"
+
+[actors.agent]
+kind = "agent"
+display_name = "DeepSeek-V4.1-Flash"
+git_emails = ["noreply@accamoto.com"]
+git_names = ["DeepSeek-V4.1-Flash"]
+
