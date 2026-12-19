@@ -11,6 +11,6 @@ required by standing order SO-0001.
 | [0004-filesystem-read.md](0004-filesystem-read.md) | `std/fs` filesystem access so the versioned configuration can be read and `--out` can write files | Blocking for the runtime config loader and the export `--out` option |
 | [0005-cross-module-nested-json.md](0005-cross-module-nested-json.md) | Nested JSON models must decode across module boundaries and must not be replaced by a table shape | Bug; flat-config workaround and raw-document test assertions in use |
 | [0006-table-namespace-src.md](0006-table-namespace-src.md) | Root-package tables must use one `<package>.<table>` namespace from `src`, `seeds` and `tests` | Bug; centralised table helpers in use |
-| [0007-parquet-typing-and-job-integration.md](0007-parquet-typing-and-job-integration.md) | Typed Parquet rows across module imports and job/progress integration | Blocking for the S3 backfill and daily job |
+| [0007-parquet-typing-and-job-integration.md](0007-parquet-typing-and-job-integration.md) | Typed Parquet rows across module imports and job/progress integration | Upstream fix still wanted; strict local-wrapper workaround in use |
 
 Evidence was taken with the installed `drocer 0.7.0.preview` (build `20261128-0`) on 2026-12-19.

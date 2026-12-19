@@ -93,10 +93,17 @@ job also reports that the job does not declare the propagated diagnostic codes.
 
 ## Workaround
 
-None for the Parquet path under strict. The project has written the streaming accumulator, S3 source
-helpers and backfill job, but it cannot check or run them until the Parquet markers/types or the
-strict warning path are resolved. The S3/Parquet ingestion is not implemented in another language
-under SO-0001.
+The project now uses a local typed Parquet wrapper in the entry module: it declares a local
+`ParquetFile` record and the closed `net.parquet_open/read/scan_batches` externals, extends
+`ParquetFile`, and uses a local `#[derive(Parquet)]` shape. This avoids importing `std/parquet` and
+checks under strict. The row shape remains local to the entry module; imported modules only consume
+typed rows through ordinary helpers. This is an unsupported temporary bridge: the official
+`std/parquet` API still emits W8201 under strict, and imported Parquet shapes still fail E4904.
+
+The keyword `job` import gap is worked around by keeping all S3, Parquet, config and table work in
+module functions; the keyword job contains only its loop, `progress`, `checkpoint` and calls to those
+helpers. The helpers catch source errors and return an availability flag. The S3/Parquet ingestion is
+not implemented in another language under SO-0001.
 
 ## References
 

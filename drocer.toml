@@ -22,6 +22,3 @@ mode = "ephemeral"
 [quality]
 profile = "strict"
 coverage_min = 90
-allow = [
-  { code = "W8201", reason = "std/parquet read and scan_batches carry the typed row through the documented generic boundary; every source and backfill call site supplies the row shape explicitly." },
-]
