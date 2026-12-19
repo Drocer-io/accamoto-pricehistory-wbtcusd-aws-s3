@@ -203,3 +203,107 @@ Alternatives:
 Recommendation: Upsert by date and recompute a rolling 7-day window.
 Answer: Upsert by date and recompute a rolling 7-day window.
 
+
+## Round
+
+## Round 3
+
+### Q21 Volume fields
+Question: Which volume fields should each daily candle carry?
+Alternatives:
+- WBTC volume and USD volume
+- WBTC volume only
+- USD volume only
+- Both, plus per-venue volume
+Recommendation: WBTC volume and USD volume.
+Answer: WBTC volume and USD volume.
+
+### Q22 VWAP
+Question: How should the daily VWAP be calculated?
+Alternatives:
+- Volume-weighted average of all qualifying trades
+- Simple average of all qualifying trades
+- Volume-weighted average of the closing hour
+- Use the close price as VWAP
+Recommendation: Volume-weighted average of all qualifying trades.
+Answer: Volume-weighted average of all qualifying trades.
+
+### Q23 JSON numbers
+Question: How should prices and volumes be encoded in the JSON export?
+Alternatives:
+- JSON numbers
+- Decimal strings
+- Both numbers and decimal strings
+Recommendation: JSON numbers.
+Answer: JSON numbers.
+
+### Q24 Precision
+Question: What decimal precision should the exported values use?
+Alternatives:
+- USD prices/VWAP to 2 decimals; WBTC volume to 8; USD volume to 2
+- All values to 8 decimals
+- Full source precision
+- All values to 2 decimals
+Recommendation: USD prices/VWAP to 2 decimals; WBTC volume to 8; USD volume to 2.
+Answer: All values to 8 decimals.
+
+### Q25 JSON shape
+Question: What should the top-level JSON export look like?
+Alternatives:
+- Object with metadata and a candles array
+- Plain array of candle objects
+- Object with metadata, candles and gaps arrays
+- JSON Lines, one candle per line
+Recommendation: Object with metadata and a candles array.
+Answer: Object with metadata and a candles array.
+
+### Q26 CLI shape
+Question: How should the export CLI command be exposed?
+Alternatives:
+- Drocer #[command] entry point, run with drocer run <name>
+- Project main with an export mode flag
+- Thin wrapper script in the repository
+- CLI plus an HTTP endpoint
+Recommendation: Drocer #[command] entry point, run with drocer run <name>.
+Answer: Drocer #[command] entry point, run with drocer run <name>.
+
+### Q27 Export target
+Question: Where should the export write its JSON by default?
+Alternatives:
+- stdout by default, optional --out <file>
+- Always write to a default file
+- Require --out <file>
+- stdout only
+Recommendation: stdout by default, optional --out <file>.
+Answer: stdout by default, optional --out <file>.
+
+### Q28 Date filters
+Question: Should the export support date-range selection?
+Alternatives:
+- Full dataset by default; optional --from and --to
+- Full dataset only
+- Require --from and --to
+- Single day via --date
+Recommendation: Full dataset by default; optional --from and --to.
+Answer: Full dataset by default; optional --from and --to.
+
+### Q29 Date format
+Question: How should the candle date be represented in JSON?
+Alternatives:
+- ISO date YYYY-MM-DD
+- RFC 3339 midnight UTC timestamp
+- Unix epoch seconds
+- Both date and timestamp fields
+Recommendation: ISO date YYYY-MM-DD.
+Answer: ISO date YYYY-MM-DD.
+
+### Q30 Gaps
+Question: How should days without trades be reported by the export?
+Alternatives:
+- Include a gaps array in the export metadata
+- Print gaps to stderr as warnings
+- Separate gap-report command
+- Only include gaps when they exist
+Recommendation: Include a gaps array in the export metadata.
+Answer: Include a gaps array in the export metadata.
+
