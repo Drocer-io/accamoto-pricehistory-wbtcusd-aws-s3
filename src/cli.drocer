@@ -1,0 +1,29 @@
+//! Command-line entry points for the WBTC/USD price history application.
+//!
+//! Commands read the project configuration, build the export document and can
+//! write a copy to a relative output path. Jobs and the default usage entry are
+//! defined in their own modules.
+
+let config = @import("./config.drocer")
+let export = @import("./export.drocer")
+let files = @import("std/fs")
+
+/// Exports the WBTC/USD OHLC dataset as a JSON document.
+///
+/// `from` and `to` are inclusive UTC date bounds; omitted bounds are
+/// unbounded. `out` is an optional relative path. When present, the same JSON
+/// text is written to that path through the filesystem host, after which it is
+/// also returned as the command result. A relative path must be contained by a
+/// configured write root; the configuration load requires a read root.
+#[command]
+#[read]
+#[clock]
+#[external]
+fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): string ! E7101 {
+    let cfg = try config.load_config()
+    let document = export.export_document(from, to, cfg)
+    if (out is not null) {
+        let _ = try files.write_text(out, document)
+    }
+    return document
+}

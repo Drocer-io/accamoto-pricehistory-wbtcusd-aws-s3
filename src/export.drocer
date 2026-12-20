@@ -126,3 +126,4 @@ pub fn export_document(from: ?date, to: ?date, cfg: config.AppConfig): string {
     let rows = candles.read_candles()
     return render_json(rows, from, to, time.format_rfc3339(time.now()), cfg)
 }
+

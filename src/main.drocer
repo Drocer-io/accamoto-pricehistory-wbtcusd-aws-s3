@@ -1,36 +1,38 @@
-//! Entry points for the WBTC/USD price history application.
+//! Default application entry.
 //!
-//! `main` is the package entry used when no named command or job is selected.
-//! The `export-wbtc-ohlc` command reads the project configuration and emits the
-//! JSON export document built by [export.drocer](export.drocer).
-
-let config = @import("./config.drocer")
-let export = @import("./export.drocer")
-let files = @import("std/fs")
-
-/// Default package entry.
-///
-/// Prints the package name when `drocer run` is invoked without a named entry.
+//! Prints usage for the project's commands and jobs when no named entry is
+//! selected. The export command is defined in [cli.drocer](cli.drocer).
+//!
+/// Prints usage for the application's entries when no entry is named.
 fn main() {
-    @print("wbtc_price_history")
+    @print("wbtc_price_history - WBTC/USD daily OHLC price history")
+    @print("")
+    @print("Usage: drocer [--profile <name>] run <entry> [options] [-- <args>]")
+    @print("")
+    @print("Entries:")
+    @print("  export-wbtc-ohlc [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--out <path>]")
+    @print("      Export the candle table as JSON. Requires --grant fs and a read root.")
+    @print("      --out is relative and also needs a write root containing the target path.")
+    @print("  backfill")
+    @print("      Backfill from the configured start date through the previous UTC day.")
+    @print("      Requires --grant fs,net.")
+    @print("  daily_update [-- YYYY-MM-DD]")
+    @print("      Recompute the correction window ending at the previous UTC day by default.")
+    @print("      Requires --grant fs,net.")
+    @print("  source_probe -- <file://root>")
+    @print("      Count Parquet objects and rows under a local root. Requires --grant fs,net.")
+    @print("  golden_sample -- YYYY-MM-DD <file://root>")
+    @print("      Compute and store one day's candle from a downloaded logs directory.")
+    @print("")
+    @print("Examples:")
+    @print("  DROCER_FS_READ_ROOTS=\"$PWD\" drocer run export-wbtc-ohlc --grant fs")
+    @print("  DROCER_FS_READ_ROOTS=\"$PWD\" drocer run backfill --grant fs,net")
+    @print("  DROCER_FS_READ_ROOTS=\"$PWD\" drocer run daily_update --grant fs,net")
+    @print("")
+    @print("Filesystem paths are relative to configured roots:")
+    @print("  DROCER_FS_READ_ROOTS   directories readable with --grant fs")
+    @print("  DROCER_FS_WRITE_ROOTS  directories writable with --grant fs")
+    @print("")
+    @print("Use `drocer run <entry> --help` for the arguments of a specific entry.")
 }
 
-/// Exports the WBTC/USD OHLC dataset as a JSON document.
-///
-/// `from` and `to` are inclusive UTC date bounds; omitted bounds are
-/// unbounded. `out` is an optional relative path. When present, the same JSON
-/// text is written to that path through the filesystem host, after which it is
-/// also returned as the command result. A relative path must be contained by a
-/// configured write root; the configuration load requires a read root.
-#[command]
-#[read]
-#[clock]
-#[external]
-fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): string ! E7101 {
-    let cfg = try config.load_config()
-    let document = export.export_document(from, to, cfg)
-    if (out is not null) {
-        let _ = try files.write_text(out, document)
-    }
-    return document
-}

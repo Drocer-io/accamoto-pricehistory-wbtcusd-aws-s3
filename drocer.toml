@@ -19,6 +19,9 @@ mode = "ephemeral"
 # dir = "${DROCER_DATA}"
 # mode = "production"
 
+[run]
+default = "main"
+
 [quality]
 profile = "strict"
 coverage_min = 90
