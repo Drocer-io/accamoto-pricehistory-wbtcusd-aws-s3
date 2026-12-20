@@ -12,8 +12,8 @@ required by standing order SO-0001.
 | [0005-cross-module-nested-json.md](0005-cross-module-nested-json.md) | Nested JSON models must decode across module boundaries and must not be replaced by a table shape | Bug; flat-config workaround and raw-document test assertions in use |
 | [0006-table-namespace-src.md](0006-table-namespace-src.md) | Root-package tables must use one `<package>.<table>` namespace from `src`, `seeds` and `tests` | Bug; centralised table helpers in use |
 | [0007-parquet-typing-and-job-integration.md](0007-parquet-typing-and-job-integration.md) | Typed Parquet rows across module imports and job/progress integration | Resolved in Drocer 0.9.0 (#4407); project adopted |
-| [0008-s3-projected-parquet-read.md](0008-s3-projected-parquet-read.md) | S3 projected Parquet range read of the AWS logs objects | Blocking; local download workaround for verification only |
-| [0009-job-filesystem-write.md](0009-job-filesystem-write.md) | Filesystem writes from a job | Needed for a Drocer-only local-cache workaround for 0008 |
+| [0008-s3-projected-parquet-read.md](0008-s3-projected-parquet-read.md) | S3 projected Parquet range read of the AWS logs objects | Accepted in Drocer 0.10.0; direct S3 daily verified; original E7101 was the unset read root |
+| [0009-job-filesystem-write.md](0009-job-filesystem-write.md) | Filesystem writes from a job | Retracted as a job-host gap; 0.10.0 adds precise error detail; use relative paths |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0 (batch #4407): the project now uses `std/parquet`,

@@ -79,3 +79,33 @@ A Drocer-only local-cache workaround is not currently possible either:
 
 This blocks the local-cache fallback as well as the direct S3 scan. A fix normally needs either an
 efficient S3 projected read or a supported whole-object download plus job filesystem writes.
+
+## Project-side correction (2026-12-20, Drocer 0.10.0)
+
+The daily-job `E7101` reported here was **not** the S3 projected read. With 0.10.0 the error is now
+specific:
+
+```text
+fs.read_text on "config.json" in job "daily_update" (fs grant: granted,
+DROCER_FS_READ_ROOTS: <unset>): DROCER_FS_READ_ROOTS is not set; no filesystem root is configured
+```
+
+The project's earlier daily invocations omitted `DROCER_FS_READ_ROOTS`. The claim that the daily job
+failed because of the S3 projected read is withdrawn. The original performance observation (the
+first projected S3 batch taking more than 180 s in the acceptance research) remains a real concern,
+and the detailed-error improvement is useful. The 0.10.0 S3 range-window fix is being re-tested with
+the read root set; the project acceptance result is recorded in the golden-sample review.
+
+## Project acceptance (2026-12-20, Drocer 0.10.0)
+
+The S3 range-window fix is accepted. With `DROCER_FS_READ_ROOTS="$PWD"` set, the project's daily job
+ran directly against S3 for target 2020-07-01 under 0.10.0:
+
+- seven-day window 2020-06-25..2020-07-01 completed in 764.9 s (progress 7/7, outcome `ok`);
+- the exported 2020-07-01 candle exactly matches the locally derived golden candle
+  (5 trades, VWAP 9245.34389404, close 9261.98983108);
+- the 0.10.0 error messages identified the earlier real cause of the daily E7101: the project had
+  not set `DROCER_FS_READ_ROOTS`. That was not an S3 failure.
+
+The original S3 first-batch performance observation and the detailed-error request are therefore
+addressed. The full historical backfill is an operational run; its code path uses the same reader.

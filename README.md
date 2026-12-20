@@ -181,9 +181,11 @@ The real-date sample and manual cross-check are in [docs/golden-sample.md](docs/
 ## Known limits and feature requests
 
 - The first-slice Parquet reader has no filters or predicate pushdown and reads projected column pages.
-  A direct S3 projected read of the large AWS logs objects stops with `E7101: Io`; the same objects
-  scan locally. This is [feature request 0008](docs/feature-requests/0008-s3-projected-parquet-read.md).
-  The verified [2020-07-01 golden sample](docs/golden-sample.md) was produced from a downloaded object.
+  The S3 projected-read performance fix (#4408) is accepted in Drocer 0.10.0; the direct 2020-07-01
+  daily run succeeded and matches the local [golden sample](docs/golden-sample.md). The local
+  `golden_sample` helper remains a verification tool.
+- Filesystem targets must be relative with a containing `DROCER_FS_READ_ROOTS`/`DROCER_FS_WRITE_ROOTS`
+  configured; absolute paths are refused (feature 0009 clarified the error; it was not a job-host gap).
 - Named time zones are not implemented in Drocer; Europe/Berlin is owned by systemd.
 - The daily job tracks three consecutive incomplete runs in its checkpoint and panics on the third,
   which triggers the systemd failure alert. An unavailable day is left without a candle and retried

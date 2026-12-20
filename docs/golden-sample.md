@@ -40,14 +40,21 @@ high and equals `volume_usd / volume_wbtc` (155.43281400 / 0.01681201 = 9245.343
 row also carries the source partition, dataset version, algorithm version and first/last trade
 references in `wbtc_price_history.candle`.
 
-## Direct S3 observation
+## Direct S3 validation
 
-The production daily job targets `2020-05-05` and `2020-05-11` stopped with `error[E7101]: Io` on the
-eight-column projected read under 0.7.0 and again under 0.9.0. The same objects, downloaded to local
-disk, scan successfully. The footer/schema and block-number-only reads over S3 work. This isolates
-the failure to the S3 projected range-read path; the detail is in [feature request
-0008](feature-requests/0008-s3-projected-parquet-read.md). The production backfill/daily path remains
-blocked on that Drocer-side fix.
+The earlier daily E7101 was the unset `DROCER_FS_READ_ROOTS` while reading `config.json`, not the S3
+read; Drocer 0.10.0's detailed error made that explicit. With the read root set and the 0.10.0 S3
+range-window fix, the daily job ran directly against S3 for target 2020-07-01:
+
+```text
+daily: 100% (7/7) item=2020-07-01 elapsed=764.9s rate=0.0/s eta=0.0s
+daily: ok
+```
+
+The seven-day window 2020-06-25..2020-07-01 completed and the export produced the same 2020-07-01
+candle shown above. The S3 projected read is therefore accepted; the local `golden_sample` job stays
+as a verification helper. The full historical backfill uses the same reader and is an operational
+run.
 
 ## Manual external cross-check
 

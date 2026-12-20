@@ -165,6 +165,6 @@ seed is applied with `drocer apply seed export_candles`.
 Drocer 0.9.0 (#4407) resolves the Parquet shape/typing and job/progress integration gaps; the shared
 reader is now `src/source.drocer` with a private `#[derive(Parquet)]` row shape. Drocer time zones
 are UTC-only; systemd owns Europe/Berlin. The source object-store API has no Parquet predicate
-pushdown and reads projected column pages. A direct S3 projected read of the large AWS logs objects currently stops with
-`E7101: Io`; the local file and the `golden_sample` job scan the same objects (see
-[feature request 0008](feature-requests/0008-s3-projected-parquet-read.md)). The backfill/date cursor is date-level, not batch-level.
+pushdown and reads projected column pages. The S3 projected-read fix is accepted in Drocer 0.10.0; the direct 2020-07-01 daily run matched
+the local `golden_sample` result. Filesystem targets are relative to configured roots; absolute
+paths are refused (feature 0009 clarified the error). The backfill/date cursor is date-level, not batch-level.

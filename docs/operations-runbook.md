@@ -185,8 +185,9 @@ keys before changing anything. Apply is idempotent. Verify the table name with `
 export DROCER_FS_READ_ROOTS="$PWD"
 drocer --profile prod run export-wbtc-ohlc --grant fs
 drocer --profile prod run export-wbtc-ohlc --grant fs --from 2025-01-01 --to 2025-01-31
+# --out is a relative target; the directory containing it must be a write root.
 DROCER_FS_READ_ROOTS="$PWD" DROCER_FS_WRITE_ROOTS="$PWD" \
-  drocer --profile prod run export-wbtc-ohlc --grant fs --out /var/lib/wbtc-ohlc/export.json
+  drocer --profile prod run export-wbtc-ohlc --grant fs --out export.json
 ```
 
 The command reads `config.json` for the metadata and the candle table for the data. Without `--out`
@@ -201,7 +202,7 @@ imports, row and batch types are typed, and both job forms see module imports an
 `progress`. The project now uses `std/parquet` in `src/source.drocer`; the earlier local wrapper has
 been removed. Named time zones are not in Drocer; systemd owns Europe/Berlin.
 
-The first-slice reader still has no filters or predicate pushdown. A direct S3 projected read of the
-large AWS logs objects currently stops with `E7101: Io`; the same objects scan locally. See
-[feature request 0008](feature-requests/0008-s3-projected-parquet-read.md) and
-[golden-sample.md](golden-sample.md). The production backfill/daily path is blocked on that fix.
+The first-slice reader still has no filters or predicate pushdown. The Drocer 0.10.0 S3
+range-window fix is accepted: the direct seven-day daily run for 2020-07-01 completed and matched
+the local golden sample. The earlier daily E7101 was the unset `DROCER_FS_READ_ROOTS`. Use relative
+filesystem targets under configured roots (the 0.10.0 error names the refusal).

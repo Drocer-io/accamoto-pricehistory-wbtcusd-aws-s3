@@ -47,3 +47,12 @@ command can print it.
 The golden sample stores its candle in `wbtc_price_history.candle` and the normal export command
 prints it. The S3 projected read itself remains the feature-0008 blocker. Object-store access from commands is
 also currently unsupported, so the download step cannot be moved to a command without feature 0008.
+
+## Resolution and correction (2026-12-20, Drocer 0.10.0)
+
+The job-host gap claim is withdrawn. Drocer found that jobs already shared the `std/fs` host,
+`--grant fs` and `DROCER_FS_WRITE_ROOTS` with commands and `main` for **relative** paths. The
+reproduction used an absolute target, which the documented relative-path rule refuses. Valid
+relative writes from both job forms work. The 0.10.0 change (from #4409) makes the refusal message
+name the function, path, run, grant state, root variable and roots. The project uses relative
+targets and correctly set roots; the clearer error is accepted.

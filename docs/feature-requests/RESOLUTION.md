@@ -39,3 +39,12 @@ implemented in another language under SO-0001.
   `logs.parquet` fixture.
 - The real-date sample is recorded in [docs/golden-sample.md](../golden-sample.md).
 - Time zones are UTC-only in Drocer; Europe/Berlin is owned by the systemd timer.
+
+## Later requests 0008 and 0009
+
+- **0008** (S3 projected range read): implemented and accepted in Drocer 0.10.0. The project's
+  direct seven-day S3 daily run for 2020-07-01 succeeded and matched the local golden candle. The
+  earlier daily E7101 was found to be the unset `DROCER_FS_READ_ROOTS`, not the S3 read.
+- **0009** (job filesystem writes): retracted as a job-host gap. The reported failure used an
+  absolute target; jobs already support relative writes under configured roots. Drocer 0.10.0
+  added the precise refusal message, which is accepted.
