@@ -16,6 +16,7 @@ required by standing order SO-0001.
 | [0009-job-filesystem-write.md](0009-job-filesystem-write.md) | Filesystem writes from a job | Retracted as a job-host gap; 0.10.0 adds precise error detail; use relative paths |
 | [0010-live-progress-stderr.md](0010-live-progress-stderr.md) | Live stderr/progress for long-running jobs | Blocking for live progress; already tracked upstream as R3801 |
 | [0011-read-only-data-directory-access.md](0011-read-only-data-directory-access.md) | Read-only access while a writer holds the data directory | Blocking for inspection/export during the backfill |
+| [0012-default-fs-read-root.md](0012-default-fs-read-root.md) | Default the read root to the current working directory | Proposal to the Drocer developer team |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0 (batch #4407): the project now uses `std/parquet`,
