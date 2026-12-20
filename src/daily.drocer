@@ -1,4 +1,16 @@
-//! Daily WBTC/USD update for the latest complete UTC day and its correction window.
+//! Daily update of the WBTC/USD candle series.
+//!
+//! The job recomputes a rolling correction window ending at either the latest
+//! complete UTC day or a caller-supplied target date. Re-reading the window
+//! allows late source corrections to replace earlier aggregations. Each day is
+//! upserted by date; a day with no qualifying swap produces no new candle and
+//! leaves any existing row alone.
+//!
+//! Source availability is tracked separately from trading activity. A read
+//! failure for any day in the window increments a consecutive-failure counter
+//! in the job checkpoint. The job retries the whole window on its next run; only
+//! the third consecutive incomplete run raises an error (the entry aborts and
+//! fails the host unit). A complete window resets the counter.
 
 let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
@@ -7,6 +19,7 @@ let uniswap = @import("./uniswap.drocer")
 let std_text = @import("std/text")
 let std_time = @import("std/time")
 
+/// Formats a UTC date as ISO `YYYY-MM-DD`.
 fn iso_date(day: date): string {
     let year = text.pad_start(text.format_int(time.year(day)), 4, "0")
     let month = text.pad_start(text.format_int(time.month(day)), 2, "0")
@@ -14,14 +27,22 @@ fn iso_date(day: date): string {
     return year + "-" + month + "-" + month_day
 }
 
+/// Adds a signed number of calendar days to a date.
 fn add_days(day: date, count: i64): date {
     return std_time.date_add_days(day, count)
 }
 
+/// Returns the previous UTC calendar day.
+///
+/// This is the window end used when no explicit target is supplied.
 fn previous_utc_day(): date {
     return std_time.date_add_days(time.date_of(time.now()), -1)
 }
 
+/// Parses the checkpoint's optional counter.
+///
+/// Null and unparseable values are treated as zero; the checkpoint is the only
+/// expected source and should contain an integer after the first update.
 fn parse_count(value: ?string): i64 {
     if (value is null) { return 0 }
     let parsed = std_text.parse_i64(value)
@@ -29,7 +50,21 @@ fn parse_count(value: ?string): i64 {
     return parsed
 }
 
-/// Update the latest complete UTC day and the rolling correction window.
+/// Recomputes the latest correction window.
+///
+/// `target` is the inclusive end of the window; when omitted it is the previous
+/// UTC day. The window starts `correction_window_days - 1` days before the end,
+/// so a seven-day configuration recomputes the target and the six preceding
+/// dates. The window is processed in ascending date order with progress
+/// reported once per date.
+///
+/// Each date is scanned through the configured pools and decoded with the same
+/// rules as the backfill. A date with at least one qualifying swap replaces its
+/// candle by upsert; a date with none writes nothing. If any day cannot be read,
+/// the job logs the date, increments checkpoint `"failures"`, and returns
+/// without failing on the first two attempts. On the third consecutive
+/// incomplete run it aborts, which allows the host's failure unit to alert. A
+/// complete window resets the counter to zero.
 #[read]
 #[write]
 #[external]

@@ -1,65 +1,133 @@
-//! Versioned project configuration.
+//! Project configuration model and loader.
+//!
+//! `config.json` is decoded into `AppConfig`. The record mirrors the JSON
+//! structure exactly: a `source` object, fixed `tokens` and `pools` lists, a
+//! `schedule` object and the top-level candle and export settings.
+//!
+//! Addresses are Ethereum addresses in their normal `0x` hexadecimal form and
+//! are compared case-insensitively by the ingestion code. Token `decimals` are
+//! the ERC-20 precision used to turn raw integer amounts into human units.
+//! Dates are ISO `YYYY-MM-DD` strings interpreted as UTC.
 
 let files = @import("std/fs")
 
-/// A token used by the WBTC/USD market.
+/// A token referenced by one or more configured pools.
 #[derive(Json)]
 pub let Token = record {
+    /// Display symbol, for example `WBTC`, `USDC` or `USDT`.
     pub symbol: string,
+    /// ERC-20 contract address.
     pub address: string,
+    /// Number of decimal places in the token's base units.
     pub decimals: i64,
 }
 
-/// A liquidity pool that contributes qualifying swaps.
+/// A liquidity pool whose swaps contribute to the candle.
+///
+/// `protocol` selects the swap decoder: `uniswap_v2` or `uniswap_v3`. `fee` is
+/// descriptive metadata (the v3 fee tier); the decoder does not use it because
+/// the swap event topic already distinguishes the protocol. `token0` and
+/// `token1` are the pool's on-chain token order; the decoder uses that order to
+/// decide which side is WBTC. The configuration is expected to contain exactly
+/// one WBTC token in the pair; the decoder does not validate that invariant.
 #[derive(Json)]
 pub let Pool = record {
+    /// Pool contract address.
     pub address: string,
+    /// `uniswap_v2` or `uniswap_v3`.
     pub protocol: string,
+    /// Fee tier in hundredths of a basis point (v3); metadata for v2.
     pub fee: i64,
+    /// First token in the pool's on-chain ordering.
     pub token0: string,
+    /// Second token in the pool's on-chain ordering.
     pub token1: string,
 }
 
-/// The AWS Public Blockchain Data source settings.
+/// AWS Public Blockchain Data source descriptor.
+///
+/// The source path is `s3://<bucket>/<prefix>/logs/date=YYYY-MM-DD/`. `region`
+/// is passed to the S3 object-store host. `tables` records the supported table
+/// (`logs`) and `anonymous` records that access is read-only and credentialless.
+/// The reader implements the anonymous `logs` path; these two fields describe
+/// that source contract.
 #[derive(Json)]
 pub let Source = record {
+    /// S3 bucket name.
     pub bucket: string,
+    /// Dataset prefix, for example `v1.0/eth`.
     pub prefix: string,
+    /// Dataset version recorded in candle provenance.
     pub version: string,
+    /// AWS region containing the bucket, for example `us-east-2`.
     pub region: string,
+    /// Tables present in this dataset; the reader uses `logs`.
     pub tables: [string],
+    /// Whether the dataset is public and read anonymously.
     pub anonymous: bool,
 }
 
-/// The daily schedule settings.
+/// The intended daily schedule.
+///
+/// The ingestion jobs do not read this record. Scheduling and time-zone
+/// handling are supplied by the host scheduler; the jobs themselves work in
+/// UTC dates.
 #[derive(Json)]
 pub let Schedule = record {
+    /// Local wall-clock time, `HH:MM`.
     pub time: string,
+    /// IANA time-zone name for the host schedule.
     pub timezone: string,
 }
 
-/// The parsed, structured project configuration.
+/// Fully decoded project configuration.
+///
+/// `symbol`, `interval`, `candle_timezone`, `algorithm_version` and
+/// `json_precision` are export metadata and formatting settings. The candle
+/// dates themselves are UTC; `candle_timezone` is currently always `UTC`.
+/// `correction_window_days` is the number of days the daily job recomputes.
+/// `backfill_start_date` is an inclusive UTC lower bound; the backfill skips
+/// dates that contain no qualifying swaps.
 #[derive(Json)]
 pub let AppConfig = record {
+    /// Export symbol, for example `WBTC/USD`.
     pub symbol: string,
+    /// Candle interval, currently `1d`.
     pub interval: string,
+    /// Time-zone name for the candle days, currently `UTC`.
     pub candle_timezone: string,
+    /// S3 source settings.
     pub source: Source,
+    /// Tokens available to the decoder; WBTC must be present.
     pub tokens: [Token],
+    /// Pools whose swaps qualify for the series.
     pub pools: [Pool],
+    /// Host schedule description.
     pub schedule: Schedule,
+    /// Number of UTC days recomputed by the daily job, including the target.
     pub correction_window_days: i64,
+    /// Inclusive UTC date at which the historical backfill starts.
     pub backfill_start_date: string,
+    /// Algorithm version stored on every candle.
     pub algorithm_version: string,
+    /// Number of decimal places written for numeric export fields.
     pub json_precision: i64,
 }
 
-/// Parses the versioned project configuration from JSON text.
+/// Decodes configuration JSON into `AppConfig`.
+///
+/// The JSON field names match the record fields. Decoding is structural; this
+/// function does not validate addresses, protocol names or date syntax, and it
+/// does not supply defaults for missing fields.
 pub fn parse_config(text: string): AppConfig {
     return json.decode(text, AppConfig)
 }
 
-/// Loads the versioned project configuration from config.json.
+/// Loads and decodes `config.json`.
+///
+/// The path is relative to the process working directory, through the
+/// filesystem host. It requires the `fs` grant and a configured read root that
+/// contains the file.
 #[external]
 pub fn load_config(): AppConfig ! E7101 {
     let text = try files.read_text("config.json")

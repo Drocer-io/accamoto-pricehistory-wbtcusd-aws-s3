@@ -1,33 +1,64 @@
-//! The daily WBTC/USD OHLC candle table.
+//! Durable daily WBTC/USD OHLC storage.
+//!
+//! The table holds one finalized row per UTC date, keyed by `date`. Every
+//! field is written by the ingestion path; recomputation replaces the whole
+//! row rather than patching individual fields. A date with no qualifying swap
+//! has no row. Provenance fields identify the source partition and the
+//! algorithm version that produced the values.
+//!
+//! Prices and VWAP are quote-token units per WBTC (USD per WBTC for the
+//! configured stablecoin pools); `volume_wbtc` is in WBTC and `volume_usd` is in
+//! the quote token. Values are decimal, not scaled integers: the raw token
+//! amounts have already been divided by their ERC-20 decimal precision.
+//!
+//! All table access goes through the helpers in this module. The table name is
+//! the package-qualified `wbtc_price_history.candle`.
 
-/// A finalized daily WBTC/USD OHLC candle with provenance.
+/// One finalized daily WBTC/USD candle and its provenance.
 #[table(key = [date], kind = plain)]
 pub let Candle = record {
+    /// UTC day, the logical key. One row per date.
     pub date: date,
+    /// Price of the first qualifying trade in block, transaction and log order,
+    /// in quote units per WBTC.
     pub open: decimal,
+    /// Highest qualifying trade price during the day.
     pub high: decimal,
+    /// Lowest qualifying trade price during the day.
     pub low: decimal,
+    /// Price of the last qualifying trade in block, transaction and log order.
     pub close: decimal,
+    /// Total WBTC bought or sold across qualifying swaps, in WBTC units.
     pub volume_wbtc: decimal,
+    /// Total quote-token value across qualifying swaps, in quote-token units.
     pub volume_usd: decimal,
+    /// Volume-weighted average price, `volume_usd / volume_wbtc`.
     pub vwap: decimal,
+    /// Number of qualifying swaps included in the row.
     pub trade_count: i64,
+    /// Reference of the first trade: `block:<n> tx:<hash> log:<n>`.
     pub first_trade_ref: string,
+    /// Reference of the last trade, in the same format.
     pub last_trade_ref: string,
+    /// Source partition, for example `v1.0/eth/logs/date=2020-07-01`.
     pub source_partition: string,
+    /// Dataset version from the configuration.
     pub source_version: string,
+    /// Candle algorithm version from the configuration.
     pub algorithm_version: string,
 }
 
-/// The logical key of a candle.
+/// The date key used by candle lookups and upserts.
 pub let CandleKey = record {
+    /// UTC day to look up.
     pub date: date,
 }
 
-// These helpers are the single candle-table access path for seeds, tests,
-// ingestion and export. The root-package table is wbtc_price_history.candle.
-
-/// Appends one candle to the project's candle table.
+/// Inserts one candle.
+///
+/// The table's append operation is write-once. Use `upsert_candle` when the
+/// date may already have a row (the backfill, the daily correction window and
+/// recomputation all need that behaviour). Returns the row that was written.
 #[write]
 pub fn append_candle(row: Candle): Candle {
     let table = @table(Candle)
@@ -35,7 +66,11 @@ pub fn append_candle(row: Candle): Candle {
     return row
 }
 
-/// Upserts one candle by date, preserving its provenance.
+/// Upserts one candle by date.
+///
+/// If the date exists, every data and provenance field is replaced with the
+/// incoming row; otherwise the row is appended. The incoming `date` is the
+/// lookup key and is not modified. Returns the row that was written.
 #[read]
 #[write]
 pub fn upsert_candle(row: Candle): Candle {
@@ -63,9 +98,15 @@ pub fn upsert_candle(row: Candle): Candle {
     return row
 }
 
+/// Upper bound on rows returned by `read_candles`.
 let read_limit = 1_000_000
 
-/// Reads all candles in date order.
+/// Returns a snapshot of all candles in ascending date order.
+///
+/// The table is keyed by date and scanned up to `read_limit` rows. Rows are
+/// copied out so callers (including the exporter) do not hold a live cursor.
+/// The exporter's gap and range logic relies on the ascending order returned
+/// here.
 #[read]
 pub fn read_candles(): [Candle] {
     let table = @table(Candle)

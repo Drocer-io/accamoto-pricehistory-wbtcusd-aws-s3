@@ -1,11 +1,25 @@
-//! JSON export for the daily WBTC/USD OHLC dataset.
+//! Stable JSON export for the daily WBTC/USD candle series.
+//!
+//! The document contains top-level series metadata, a list of UTC dates with
+//! no candle between the first and last selected row (`gaps`), and the selected
+//! candles in ascending date order. Prices, volumes and VWAP are JSON numbers
+//! formatted to `json_precision` decimal places; `trade_count` is an integer.
+//!
+//! The export is a view over the candle table: it adds the configuration
+//! metadata and the generated timestamp, but does not compute or alter values.
+//! `render_json` is pure and takes the generation time explicitly; only
+//! `export_document` reads the table and the host clock.
 
 let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let std_time = @import("std/time")
 
+/// Version of the export document shape.
 let schema_version = "1"
 
+/// Formats a calendar day from its numeric UTC parts.
+///
+/// The result is zero-padded ISO `YYYY-MM-DD`.
 fn format_date_parts(year: i64, month: i64, day: i64): string {
     let y = text.pad_start(text.format_int(year), 4, "0")
     let m = text.pad_start(text.format_int(month), 2, "0")
@@ -13,10 +27,14 @@ fn format_date_parts(year: i64, month: i64, day: i64): string {
     return y + "-" + m + "-" + d
 }
 
+/// Formats a UTC date value as ISO `YYYY-MM-DD`.
 fn format_date(day: date): string {
     return format_date_parts(time.year(day), time.month(day), time.day(day))
 }
 
+/// Tests whether `day` lies inside the inclusive, optional date bounds.
+///
+/// A null bound is unbounded on that side. Both endpoints are included.
 fn in_range(day: date, from_day: ?date, to_day: ?date): bool {
     if (from_day is not null) {
         if (day < from_day) { return false }
@@ -27,6 +45,12 @@ fn in_range(day: date, from_day: ?date, to_day: ?date): bool {
     return true
 }
 
+/// Returns every date strictly between consecutive selected rows.
+///
+/// The input must be ordered ascending by date. The result excludes the first
+/// and last dates themselves and includes no duplicates. Leading dates before
+/// the first candle and trailing dates after the last candle are not covered;
+/// gaps are defined only inside the selected span.
 fn gap_dates(rows: [candles.Candle]): [date] {
     mut let gaps = []
     if (length(rows) < 2) { return gaps }
@@ -44,6 +68,12 @@ fn gap_dates(rows: [candles.Candle]): [date] {
     return gaps
 }
 
+/// Renders one candle as a JSON object.
+///
+/// `precision` is the number of decimal places for price, volume and VWAP
+/// fields. Provenance fields (`first_trade_ref`, `last_trade_ref`,
+/// `source_partition`, versions) are not part of the export object; they remain
+/// in the candle table.
 fn candle_json(row: candles.Candle, precision: i64): string {
     let date_text = format_date(row.date)
     let open = text.format_decimal(row.open, precision)
@@ -56,7 +86,13 @@ fn candle_json(row: candles.Candle, precision: i64): string {
     return "{{\"date\":\"{date_text}\",\"open\":{open},\"high\":{high},\"low\":{low},\"close\":{close},\"volume_wbtc\":{volume_wbtc},\"volume_usd\":{volume_usd},\"vwap\":{vwap},\"trade_count\":{row.trade_count}}}"
 }
 
-/// Renders the export document from already-selected candles.
+/// Renders the complete export document from a pre-selected candle list.
+///
+/// `rows` must be in ascending date order; filtering preserves that order.
+/// `from_day` and `to_day` are inclusive optional bounds. `gaps` is computed
+/// from the filtered rows. `generated_at` is written verbatim as the document's
+/// timestamp, so callers control the clock. The `source` metadata is
+/// `s3://<bucket>/<prefix>`.
 pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, generated_at: string, cfg: config.AppConfig): string {
     mut let selected = []
     for (row in rows) {
@@ -80,7 +116,10 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
     return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{cfg.symbol}\",\"interval\":\"{cfg.interval}\",\"timezone\":\"{cfg.candle_timezone}\",\"generatedAt\":\"{generated_at}\",\"source\":\"{source}\",\"algorithmVersion\":\"{cfg.algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
 }
 
-/// Build the export document from the current candle table and project configuration.
+/// Builds the export document from the current candle table.
+///
+/// Reads all candle rows and stamps the document with the host's current UTC
+/// time in RFC 3339 form. `from` and `to` are inclusive optional date filters.
 #[read]
 #[clock]
 pub fn export_document(from: ?date, to: ?date, cfg: config.AppConfig): string {
