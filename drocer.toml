@@ -25,3 +25,6 @@ default = "main"
 [quality]
 profile = "strict"
 coverage_min = 90
+allow = [
+  { code = "W7906", reason = "std/time, std/text and std/math imports register the extension methods used by this project" },
+]

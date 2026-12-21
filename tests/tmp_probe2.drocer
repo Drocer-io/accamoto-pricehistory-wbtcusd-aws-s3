@@ -1,7 +1,0 @@
-let time = @import("std/time")
-#[test]
-fn date_loop() {
-    let d: date = "2025-01-01"
-    let r = d.add_days(1)
-    assert(r == "2025-01-02")
-}

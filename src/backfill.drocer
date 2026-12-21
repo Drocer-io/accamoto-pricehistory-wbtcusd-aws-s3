@@ -11,7 +11,6 @@
 //! `"done"`, so a stopped run resumes on the following date and an interrupted
 //! date is scanned again rather than being recorded as complete.
 
-let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")

@@ -14,7 +14,6 @@
 //! the third consecutive incomplete run raises an error (the entry aborts and
 //! fails the host unit). A complete window resets the counter.
 
-let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")

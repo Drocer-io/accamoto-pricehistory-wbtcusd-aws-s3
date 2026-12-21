@@ -8,7 +8,6 @@
 //! real-day candle without an S3 scan. It stores the resulting candle; the
 //! normal export command can then print it.
 
-let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")
