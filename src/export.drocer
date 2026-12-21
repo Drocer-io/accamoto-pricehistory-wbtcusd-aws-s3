@@ -1,5 +1,7 @@
 //! Stable JSON export for the daily WBTC/USD candle series.
 //!
+//! # Notes
+//!
 //! The document contains top-level series metadata, a list of UTC dates with
 //! no candle between the first and last selected row (`gaps`), and the selected
 //! candles in ascending date order. Prices, volumes and VWAP are JSON numbers
@@ -19,6 +21,8 @@ let schema_version = "1"
 
 /// Formats a calendar day from its numeric UTC parts.
 ///
+/// # Notes
+///
 /// The result is zero-padded ISO `YYYY-MM-DD`.
 fn format_date_parts(year: i64, month: i64, day: i64): string {
     let y = text.pad_start(text.format_int(year), 4, "0")
@@ -34,6 +38,8 @@ fn format_date(day: date): string {
 
 /// Tests whether `day` lies inside the inclusive, optional date bounds.
 ///
+/// # Notes
+///
 /// A null bound is unbounded on that side. Both endpoints are included.
 fn in_range(day: date, from_day: ?date, to_day: ?date): bool {
     if (from_day is not null) {
@@ -47,6 +53,8 @@ fn in_range(day: date, from_day: ?date, to_day: ?date): bool {
 
 /// Returns every date strictly between consecutive selected rows.
 ///
+/// # Notes
+///
 /// The input must be ordered ascending by date. The result excludes the first
 /// and last dates themselves and includes no duplicates. Leading dates before
 /// the first candle and trailing dates after the last candle are not covered;
@@ -58,10 +66,10 @@ fn gap_dates(rows: [candles.Candle]): [date] {
     while (index + 1 < length(rows)) {
         let previous = rows[index].date
         let next = rows[index + 1].date
-        mut let current = std_time.date_add_days(previous, 1)
+        mut let current = previous.add_days(1)
         while (current < next) {
             gaps.push(current)
-            current = std_time.date_add_days(current, 1)
+            current = current.add_days(1)
         }
         index += 1
     }
@@ -70,10 +78,13 @@ fn gap_dates(rows: [candles.Candle]): [date] {
 
 /// Renders one candle as a JSON object.
 ///
+/// # Notes
+///
 /// `precision` is the number of decimal places for price, volume and VWAP
 /// fields. Provenance fields (`first_trade_ref`, `last_trade_ref`,
 /// `source_partition`, versions) are not part of the export object; they remain
 /// in the candle table.
+#[allow(W7911, reason = "the export formatter is a pure projection of the candle document, not a Candle behaviour")]
 fn candle_json(row: candles.Candle, precision: i64): string {
     let date_text = format_date(row.date)
     let open = text.format_decimal(row.open, precision)
@@ -87,6 +98,8 @@ fn candle_json(row: candles.Candle, precision: i64): string {
 }
 
 /// Renders the complete export document from a pre-selected candle list.
+///
+/// # Notes
 ///
 /// `rows` must be in ascending date order; filtering preserves that order.
 /// `from_day` and `to_day` are inclusive optional bounds. `gaps` is computed
@@ -117,6 +130,8 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
 }
 
 /// Builds the export document from the current candle table.
+///
+/// # Notes
 ///
 /// Reads all candle rows and stamps the document with the host's current UTC
 /// time in RFC 3339 form. `from` and `to` are inclusive optional date filters.

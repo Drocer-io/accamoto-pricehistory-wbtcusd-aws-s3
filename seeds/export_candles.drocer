@@ -2,10 +2,11 @@
 
 let candles = @import("../src/candles.drocer")
 
+/// Seeds two fixed candles for export tests.
 #[seed]
 #[write]
 fn export_candles() {
-    candles.append_candle(candles.Candle {
+    candles.Candle {
         date: "2025-01-01",
         open: 100.0,
         high: 100.0,
@@ -20,8 +21,8 @@ fn export_candles() {
         source_partition: "v1.0/eth/logs/date=2025-01-01",
         source_version: "v1.0",
         algorithm_version: "1",
-    })
-    candles.append_candle(candles.Candle {
+    }.append()
+    candles.Candle {
         date: "2025-01-03",
         open: 102.0,
         high: 102.0,
@@ -36,5 +37,5 @@ fn export_candles() {
         source_partition: "v1.0/eth/logs/date=2025-01-03",
         source_version: "v1.0",
         algorithm_version: "1",
-    })
+    }.append()
 }

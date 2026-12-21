@@ -1,5 +1,7 @@
 //! Offline ingestion helper for one local AWS logs directory.
 //!
+//! # Notes
+//!
 //! This entry runs the same Parquet projection, pool filtering and Uniswap
 //! decoding as the production jobs, but reads a directory on local disk. It is
 //! useful for verifying a downloaded source partition and for producing a
@@ -12,6 +14,8 @@ let source = @import("./source.drocer")
 let uniswap = @import("./uniswap.drocer")
 
 /// Computes and stores one day's candle from locally downloaded logs.
+///
+/// # Notes
 ///
 /// `root` is the local directory containing the Parquet object(s) for the date;
 /// every `.parquet` file under it is scanned. `day` is the UTC date assigned to
@@ -36,6 +40,6 @@ job golden_sample(day: date, root: string) {
     if (candle is null) {
         @panic("no qualifying swaps for the date")
     }
-    let _ = candles.upsert_candle(candle)
+    let _ = candle.upsert()
     progress("golden-sample", 1, 1, "stored " + text.format_int(candle.trade_count) + " trades")
 }

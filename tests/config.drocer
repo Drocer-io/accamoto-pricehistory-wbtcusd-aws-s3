@@ -1,10 +1,13 @@
+//! Regression tests for decoding the nested project configuration.
+
 let config = @import("../src/config.drocer")
 
 let body = "{{\"symbol\":\"T\",\"interval\":\"1d\",\"candle_timezone\":\"UTC\",\"source\":{{\"bucket\":\"b\",\"prefix\":\"p\",\"version\":\"v\",\"region\":\"r\",\"tables\":[\"logs\"],\"anonymous\":true}},\"tokens\":[{{\"symbol\":\"WBTC\",\"address\":\"0xa\",\"decimals\":8}}],\"pools\":[{{\"address\":\"0xp\",\"protocol\":\"uniswap_v2\",\"fee\":0,\"token0\":\"0xa\",\"token1\":\"0xb\"}}],\"schedule\":{{\"time\":\"02:00\",\"timezone\":\"Europe/Berlin\"}},\"correction_window_days\":7,\"backfill_start_date\":\"2020-05-01\",\"algorithm_version\":\"1\",\"json_precision\":8}}"
 
+/// Decodes a nested fixture and checks the fields used by the pipeline.
 #[test]
 fn parses_versioned_config() {
-    let parsed = config.parse_config(body)
+    let parsed = config.AppConfig.parse(body)
     assert(parsed.symbol == "T")
     assert(parsed.source.bucket == "b")
     assert(parsed.source.anonymous)

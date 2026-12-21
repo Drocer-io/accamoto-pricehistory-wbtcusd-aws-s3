@@ -1,5 +1,7 @@
 //! Project configuration model and loader.
 //!
+//! # Notes
+//!
 //! `config.json` is decoded into `AppConfig`. The record mirrors the JSON
 //! structure exactly: a `source` object, fixed `tokens` and `pools` lists, a
 //! `schedule` object and the top-level candle and export settings.
@@ -24,6 +26,8 @@ pub let Token = record {
 
 /// A liquidity pool whose swaps contribute to the candle.
 ///
+/// # Notes
+///
 /// `protocol` selects the swap decoder: `uniswap_v2` or `uniswap_v3`. `fee` is
 /// descriptive metadata (the v3 fee tier); the decoder does not use it because
 /// the swap event topic already distinguishes the protocol. `token0` and
@@ -45,6 +49,8 @@ pub let Pool = record {
 }
 
 /// AWS Public Blockchain Data source descriptor.
+///
+/// # Notes
 ///
 /// The source path is `s3://<bucket>/<prefix>/logs/date=YYYY-MM-DD/`. `region`
 /// is passed to the S3 object-store host. `tables` records the supported table
@@ -69,6 +75,8 @@ pub let Source = record {
 
 /// The intended daily schedule.
 ///
+/// # Notes
+///
 /// The ingestion jobs do not read this record. Scheduling and time-zone
 /// handling are supplied by the host scheduler; the jobs themselves work in
 /// UTC dates.
@@ -81,6 +89,8 @@ pub let Schedule = record {
 }
 
 /// Fully decoded project configuration.
+///
+/// # Notes
 ///
 /// `symbol`, `interval`, `candle_timezone`, `algorithm_version` and
 /// `json_precision` are export metadata and formatting settings. The candle
@@ -114,22 +124,28 @@ pub let AppConfig = record {
     pub json_precision: i64,
 }
 
-/// Decodes configuration JSON into `AppConfig`.
-///
-/// The JSON field names match the record fields. Decoding is structural; this
-/// function does not validate addresses, protocol names or date syntax, and it
-/// does not supply defaults for missing fields.
-pub fn parse_config(text: string): AppConfig {
-    return json.decode(text, AppConfig)
+pub extend AppConfig {
+    /// Decodes configuration JSON into an `AppConfig`.
+    ///
+    /// # Notes
+    /// The JSON field names match the record fields. Decoding is structural; this method does not
+    /// validate addresses, protocol names or date syntax, and it does not supply defaults for
+    /// missing fields.
+    pub fn parse(text: string): AppConfig {
+        return json.decode(text, AppConfig)
+    }
+
 }
 
-/// Loads and decodes `config.json`.
+/// Loads and decodes `config.json` from the working directory.
 ///
-/// The path is relative to the process working directory, through the
-/// filesystem host. It requires the `fs` grant and a configured read root that
-/// contains the file.
+/// # Notes
+/// The read uses the filesystem host and requires the `fs` grant. Project runs default the read
+/// root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` still controls
+/// scripts, tests and extra roots.
 #[external]
-pub fn load_config(): AppConfig ! E7101 {
+#[allow(W7911, reason = "configuration load is the granted host entry paired with parse; a static load method cannot use try in this build")]
+pub fn load_config(): files.FsError ! AppConfig {
     let text = try files.read_text("config.json")
-    return parse_config(text)
+    return AppConfig.parse(text)
 }

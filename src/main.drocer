@@ -1,7 +1,9 @@
 //! Default application entry.
 //!
+//! # Notes
+//!
 //! Prints usage for the project's commands and jobs when no named entry is
-//! selected. The export command is defined in [cli.drocer](cli.drocer).
+//! selected. The export command is defined in `cli.drocer`.
 //!
 /// Prints usage for the application's entries when no entry is named.
 fn main() {

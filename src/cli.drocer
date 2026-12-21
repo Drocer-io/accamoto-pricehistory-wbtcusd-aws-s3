@@ -1,5 +1,7 @@
 //! Command-line entry points for the WBTC/USD price history application.
 //!
+//! # Notes
+//!
 //! Commands read the project configuration, build the export document and can
 //! write a copy to a relative output path. Jobs and the default usage entry are
 //! defined in their own modules.
@@ -10,6 +12,8 @@ let files = @import("std/fs")
 
 /// Exports the WBTC/USD OHLC dataset as a JSON document.
 ///
+/// # Notes
+///
 /// `from` and `to` are inclusive UTC date bounds; omitted bounds are
 /// unbounded. `out` is an optional relative path. When present, the same JSON
 /// text is written to that path through the filesystem host, after which it is
@@ -19,7 +23,7 @@ let files = @import("std/fs")
 #[read]
 #[clock]
 #[external]
-fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): string ! E7101 {
+fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): files.FsError ! string {
     let cfg = try config.load_config()
     let document = export.export_document(from, to, cfg)
     if (out is not null) {

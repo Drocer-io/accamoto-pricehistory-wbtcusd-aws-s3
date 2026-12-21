@@ -1,3 +1,5 @@
+//! Regression tests for Uniswap v2/v3 swap decoding and daily aggregation.
+
 let config = @import("../src/config.drocer")
 let uniswap = @import("../src/uniswap.drocer")
 
@@ -12,6 +14,7 @@ let v2_data_1 = "0x0000000000000000000000000000000000000000000000000000000005f5e
 let v2_data_2 = "0x000000000000000000000000000000000000000000000000000000000bebc200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002c3ce1ec00"
 let v3_data = "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffd050f800000000000000000000000000000000000000000000000000000000ba43b7400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
 
+#[allow(W7911, reason = "test fixture builder constructs the decoder configuration")]
 fn test_config(): config.AppConfig {
     return config.AppConfig {
         symbol: "WBTC/USD",
@@ -41,6 +44,7 @@ fn test_config(): config.AppConfig {
     }
 }
 
+#[allow(W7911, reason = "test fixture builder constructs synthetic logs beside the decoder assertions")]
 fn make_log(address: string, topic: string, data: string, block: i64, tx: string): uniswap.Log {
     return uniswap.Log {
         address: address,
@@ -54,6 +58,7 @@ fn make_log(address: string, topic: string, data: string, block: i64, tx: string
     }
 }
 
+/// Aggregates mixed v2 and v3 swaps into one candle.
 #[test]
 fn aggregates_v2_and_v3_swaps() {
     let logs = [
@@ -81,6 +86,7 @@ fn aggregates_v2_and_v3_swaps() {
     assert(candle.vwap > 97142.85 and candle.vwap < 97142.86)
 }
 
+/// Decodes v2 in/out amounts and their WBTC/quote direction.
 #[test]
 fn aggregates_v2_swaps() {
     let logs = [
@@ -98,6 +104,7 @@ fn aggregates_v2_swaps() {
     assert(candle.vwap > 96666.66 and candle.vwap < 96666.67)
 }
 
+/// Decodes signed v3 amounts and their WBTC/quote direction.
 #[test]
 fn aggregates_v3_swaps() {
     let logs = [
@@ -114,6 +121,7 @@ fn aggregates_v3_swaps() {
     assert(candle.vwap == 100000.0)
 }
 
+/// Builds and checks the synthetic log fixtures used by the decoder tests.
 #[test]
 fn builds_test_inputs() {
     let cfg = test_config()
@@ -125,6 +133,7 @@ fn builds_test_inputs() {
     assert(log.address == v2_pool)
 }
 
+/// Returns null when no log qualifies as a swap.
 #[test]
 fn returns_no_candle_without_qualifying_swaps() {
     let logs = [

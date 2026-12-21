@@ -1,10 +1,12 @@
 //! Historical backfill of the daily WBTC/USD candle series.
 //!
+//! # Notes
+//!
 //! The backfill walks UTC dates from the configured start through the latest
 //! complete UTC day, one source partition at a time. Each date is scanned by
-//! [source.drocer](source.drocer), decoded by
-//! [uniswap.drocer](uniswap.drocer), and upserted by
-//! [candles.drocer](candles.drocer). Dates with no qualifying swap produce no
+//! `source.drocer`, decoded by
+//! `uniswap.drocer`, and upserted by
+//! `candles.drocer`. Dates with no qualifying swap produce no
 //! candle but still advance the cursor. The cursor is the job checkpoint key
 //! `"done"`, so a stopped run resumes on the following date and an interrupted
 //! date is scanned again rather than being recorded as complete.
@@ -25,6 +27,8 @@ fn iso_date(day: date): string {
 
 /// Parses an ISO date string as UTC midnight.
 ///
+/// # Notes
+///
 /// The configured backfill start and checkpoint values use this format.
 fn date_from_text(value: string): date {
     return time.date_of(time.parse_rfc3339(value + "T00:00:00Z"))
@@ -32,17 +36,19 @@ fn date_from_text(value: string): date {
 
 /// Adds a signed number of calendar days to a date.
 fn add_days(day: date, count: i64): date {
-    return std_time.date_add_days(day, count)
+    return day.add_days(count)
 }
 
 /// Counts days from `first` up to but not including `last`.
+///
+/// # Notes
 ///
 /// The caller supplies `first <= last`; a reversed pair would return zero.
 fn days_between(first: date, last: date): i64 {
     mut let count = 0
     mut let day = first
     while (day < last) {
-        day = std_time.date_add_days(day, 1)
+        day = day.add_days(1)
         count += 1
     }
     return count
@@ -50,14 +56,18 @@ fn days_between(first: date, last: date): i64 {
 
 /// Returns the previous UTC calendar day.
 ///
+/// # Notes
+///
 /// This is the latest complete UTC day at any time of day: the host clock is
 /// interpreted as UTC and one date is subtracted.
 fn previous_utc_day(): date {
-    return std_time.date_add_days(time.date_of(time.now()), -1)
+    return time.date_of(time.now()).add_days(-1)
 }
 
 /// Backfills every UTC date from the configured start through the latest
 /// complete day.
+///
+/// # Notes
 ///
 /// The first run starts at `backfill_start_date`; subsequent runs resume from
 /// the day after checkpoint `"done"`. The end is always the previous UTC day, so
@@ -99,7 +109,7 @@ job backfill() {
         }
         let candle = uniswap.accumulator_candle(outcome.acc, day, cfg)
         if (candle is not null) {
-            let _ = candles.upsert_candle(candle)
+            let _ = candle.upsert()
         }
         checkpoint.set("done", iso_date(day))
         completed += 1

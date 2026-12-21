@@ -1,5 +1,8 @@
+//! Regression tests for the candle table and its append and upsert methods.
+
 let candles = @import("../src/candles.drocer")
 
+/// Round-trips a candle through the table and checks the stored fields.
 #[test]
 #[read]
 #[write]
@@ -31,6 +34,7 @@ fn candle_round_trips() {
     assert(stored.algorithm_version == "1")
 }
 
+#[allow(W7911, reason = "test fixture builder keeps fixture shapes beside the regression; a production constructor would add test-only API")]
 fn sample_candle(close: decimal): candles.Candle {
     let day: date = "2025-01-01"
     return candles.Candle {
@@ -51,12 +55,13 @@ fn sample_candle(close: decimal): candles.Candle {
     }
 }
 
+/// Upserting the same date replaces the row and keeps its key.
 #[test]
 #[read]
 #[write]
 fn upserts_a_candle() {
-    candles.append_candle(sample_candle(1.010))
-    candles.upsert_candle(sample_candle(1.020))
+    sample_candle(1.010).append()
+    sample_candle(1.020).upsert()
     let table = @table(candles.Candle)
     let day: date = "2025-01-01"
     let stored = table.get(candles.CandleKey { date: day })!!

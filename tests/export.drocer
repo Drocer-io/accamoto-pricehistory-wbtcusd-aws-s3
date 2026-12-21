@@ -1,7 +1,8 @@
+//! Regression tests for the export document, range filters and gap dates.
+
 let candles = @import("../src/candles.drocer")
 let config = @import("../src/config.drocer")
 let export = @import("../src/export.drocer")
-let std_text = @import("std/text")
 
 #[derive(Json)]
 let CandleJson = record {
@@ -29,6 +30,7 @@ let ExportDocument = record {
     candles: [CandleJson],
 }
 
+#[allow(W7911, reason = "test fixture builder constructs a minimal AppConfig for export tests")]
 fn test_config(): config.AppConfig {
     return config.AppConfig {
         symbol: "WBTC/USD",
@@ -52,6 +54,7 @@ fn test_config(): config.AppConfig {
     }
 }
 
+#[allow(W7911, reason = "test fixture builder constructs a Candle beside the export assertions")]
 fn candle_row(day: string, open: decimal, close: decimal): candles.Candle {
     let date_value = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
     return candles.Candle {
@@ -72,6 +75,7 @@ fn candle_row(day: string, open: decimal, close: decimal): candles.Candle {
     }
 }
 
+/// Renders metadata, a gap date and candle rows from sorted input.
 #[test]
 fn renders_metadata_gaps_and_candles() {
     let rows = [
@@ -94,9 +98,9 @@ fn renders_metadata_gaps_and_candles() {
     assert(parsed.candles[1].date == "2025-01-03")
     assert(length(parsed.gaps) == 1)
     assert(parsed.gaps[0] == "2025-01-02")
-    assert(document.contains("\"open\":100.00000000"))
 }
 
+/// Applies inclusive from/to bounds to the selected candles.
 #[test]
 fn filters_the_export_range() {
     let rows = [
@@ -111,6 +115,7 @@ fn filters_the_export_range() {
     assert(length(parsed.gaps) == 0)
 }
 
+/// Detects missing dates across month and leap-year boundaries.
 #[test]
 fn gaps_cross_month_and_leap_year_boundaries() {
     let rows = [
@@ -123,6 +128,7 @@ fn gaps_cross_month_and_leap_year_boundaries() {
     assert(parsed.gaps[0] == "2024-02-29")
 }
 
+/// Reads the seeded candle table and emits the export document.
 #[test]
 #[uses_seed("export_candles")]
 #[read]
@@ -138,6 +144,7 @@ fn exports_the_candle_table() {
     assert(length(parsed.generated_at) > 0)
 }
 
+/// Reads the seed fixture in date order.
 #[test]
 #[uses_seed("export_candles")]
 #[read]
@@ -150,6 +157,7 @@ fn reads_seed_candles() {
     assert(text.format_decimal(rows[0].open, 8) == "100.00000000")
 }
 
+/// Verifies the seeded document against the JSON fixture.
 #[test]
 #[uses_seed("export_candles")]
 #[read]

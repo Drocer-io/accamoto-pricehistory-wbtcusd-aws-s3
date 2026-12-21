@@ -1,5 +1,7 @@
 //! Durable daily WBTC/USD OHLC storage.
 //!
+//! # Notes
+//!
 //! The table holds one finalized row per UTC date, keyed by `date`. Every
 //! field is written by the ingestion path; recomputation replaces the whole
 //! row rather than patching individual fields. A date with no qualifying swap
@@ -54,54 +56,64 @@ pub let CandleKey = record {
     pub date: date,
 }
 
-/// Inserts one candle.
+/// Table access for candles.
 ///
-/// The table's append operation is write-once. Use `upsert_candle` when the
-/// date may already have a row (the backfill, the daily correction window and
-/// recomputation all need that behaviour). Returns the row that was written.
-#[write]
-pub fn append_candle(row: Candle): Candle {
-    let table = @table(Candle)
-    table.append(row)
-    return row
-}
-
-/// Upserts one candle by date.
-///
-/// If the date exists, every data and provenance field is replaced with the
-/// incoming row; otherwise the row is appended. The incoming `date` is the
-/// lookup key and is not modified. Returns the row that was written.
-#[read]
-#[write]
-pub fn upsert_candle(row: Candle): Candle {
-    let table = @table(Candle)
-    let key = CandleKey { date: row.date }
-    if (table.exists(key)) {
-        table.update(key, set = {
-            open: row.open,
-            high: row.high,
-            low: row.low,
-            close: row.close,
-            volume_wbtc: row.volume_wbtc,
-            volume_usd: row.volume_usd,
-            vwap: row.vwap,
-            trade_count: row.trade_count,
-            first_trade_ref: row.first_trade_ref,
-            last_trade_ref: row.last_trade_ref,
-            source_partition: row.source_partition,
-            source_version: row.source_version,
-            algorithm_version: row.algorithm_version,
-        })
-        return row
+/// # Notes
+/// These methods are the single candle-table access path for seeds, tests, ingestion and export.
+/// The root-package table is `wbtc_price_history.candle`.
+pub extend Candle {
+    /// Inserts one candle.
+    ///
+    /// # Notes
+    /// The table's append operation is write-once. Use `upsert` when the date may already have a
+    /// row (the backfill, the daily correction window and recomputation need that behaviour).
+    /// Returns the row that was written.
+    #[write]
+    pub fn append(self): Candle {
+        let table = @table(Candle)
+        table.append(self)
+        return self
     }
-    table.append(row)
-    return row
+
+    /// Upserts one candle by date.
+    ///
+    /// # Notes
+    /// If the date exists, every data and provenance field is replaced with this row; otherwise the
+    /// row is appended. The incoming `date` is the lookup key and is not modified.
+    #[read]
+    #[write]
+    pub fn upsert(self): Candle {
+        let table = @table(Candle)
+        let key = CandleKey { date: self.date }
+        if (table.exists(key)) {
+            table.update(key, set = {
+                open: self.open,
+                high: self.high,
+                low: self.low,
+                close: self.close,
+                volume_wbtc: self.volume_wbtc,
+                volume_usd: self.volume_usd,
+                vwap: self.vwap,
+                trade_count: self.trade_count,
+                first_trade_ref: self.first_trade_ref,
+                last_trade_ref: self.last_trade_ref,
+                source_partition: self.source_partition,
+                source_version: self.source_version,
+                algorithm_version: self.algorithm_version,
+            })
+            return self
+        }
+        table.append(self)
+        return self
+    }
 }
 
 /// Upper bound on rows returned by `read_candles`.
 let read_limit = 1_000_000
 
 /// Returns a snapshot of all candles in ascending date order.
+///
+/// # Notes
 ///
 /// The table is keyed by date and scanned up to `read_limit` rows. Rows are
 /// copied out so callers (including the exporter) do not hold a live cursor.

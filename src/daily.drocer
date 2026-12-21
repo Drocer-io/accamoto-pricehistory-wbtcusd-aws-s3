@@ -1,5 +1,7 @@
 //! Daily update of the WBTC/USD candle series.
 //!
+//! # Notes
+//!
 //! The job recomputes a rolling correction window ending at either the latest
 //! complete UTC day or a caller-supplied target date. Re-reading the window
 //! allows late source corrections to replace earlier aggregations. Each day is
@@ -29,28 +31,34 @@ fn iso_date(day: date): string {
 
 /// Adds a signed number of calendar days to a date.
 fn add_days(day: date, count: i64): date {
-    return std_time.date_add_days(day, count)
+    return day.add_days(count)
 }
 
 /// Returns the previous UTC calendar day.
 ///
+/// # Notes
+///
 /// This is the window end used when no explicit target is supplied.
 fn previous_utc_day(): date {
-    return std_time.date_add_days(time.date_of(time.now()), -1)
+    return time.date_of(time.now()).add_days(-1)
 }
 
 /// Parses the checkpoint's optional counter.
+///
+/// # Notes
 ///
 /// Null and unparseable values are treated as zero; the checkpoint is the only
 /// expected source and should contain an integer after the first update.
 fn parse_count(value: ?string): i64 {
     if (value is null) { return 0 }
-    let parsed = std_text.parse_i64(value)
+    let parsed = value.parse_i64()
     if (parsed is null) { return 0 }
     return parsed
 }
 
 /// Recomputes the latest correction window.
+///
+/// # Notes
 ///
 /// `target` is the inclusive end of the window; when omitted it is the previous
 /// UTC day. The window starts `correction_window_days - 1` days before the end,
@@ -85,7 +93,7 @@ job daily_update(target: ?date = null) {
         if (outcome.available) {
             let candle = uniswap.accumulator_candle(outcome.acc, current, cfg)
             if (candle is not null) {
-                let _ = candles.upsert_candle(candle)
+                let _ = candle.upsert()
             }
         } else {
             unavailable += 1
