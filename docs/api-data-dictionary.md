@@ -37,9 +37,11 @@ finalized Ethereum data. The `logs` objects are Snappy Parquet with eleven nulla
 The source objects are Snappy-compressed Parquet. The project projects the eight used columns and
 has no predicate filter. A null in a projected required field skips the record. The AWS `date` value
 is a UTF-8 string, not a date. The public `source.LogRow` projection mirrors these eight optional
-columns; `LogRow.to_log` converts a complete, null-free row from a configured pool into the
-decoder's `Log` shape and rejects rows with missing fields, null topic elements or an unconfigured
-address.
+columns. The source hot path builds a lowercased `AppConfig.pool_index` once per scan and calls
+`LogRow.to_log_with_pools` for each row, rejecting non-pool addresses before reading the remaining
+fields. `LogRow.to_log` is the single-row convenience form that builds the index. Both convert a
+complete, null-free row from a configured pool into the decoder's `Log` shape and reject missing
+fields, null topic elements or an unconfigured address.
 
 The date partition is the UTC day. The source has no block-finality filter in the read path: the
 daily job uses the previous complete UTC day and the backfill stops at it. The metrics are computed

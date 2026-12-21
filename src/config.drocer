@@ -180,6 +180,19 @@ pub extend AppConfig {
         return self.find_pool(address) is not null
     }
 
+    /// Builds a lowercased lookup of the configured pool addresses.
+    ///
+    /// # Notes
+    /// The source hot path uses this index to avoid a linear case-insensitive scan for every
+    /// projected row. Keys are lowercase; callers normalize the row address before lookup.
+    pub fn pool_index(self): map[string, bool] {
+        mut let index: map[string, bool] = {}
+        for (pool in self.pools) {
+            index = insert(index, pool.address.lowercase(), true)
+        }
+        return index
+    }
+
     /// Finds the configured WBTC token by symbol.
     ///
     /// # Notes

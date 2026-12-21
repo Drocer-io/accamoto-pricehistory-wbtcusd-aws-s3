@@ -294,3 +294,46 @@ fn log_row_rejects_an_address_with_whitespace() {
     // Then it is not matched.
     assert(log is null)
 }
+
+
+/// Checks the batch-oriented conversion with a shared lowercased index.
+#[test]
+fn indexed_log_row_matches_pool_address_case_insensitively() {
+    // Given a shared pool index and a row whose address uses uppercase hex.
+    let index = source_test_config.pool_index()
+    let row = source.LogRow {
+        address: "0xDEAD",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted with the shared index.
+    let log = row.to_log_with_pools(index)!!
+    // Then the original address text is preserved.
+    assert(log.address == "0xDEAD")
+}
+
+/// Checks that the shared index rejects an unknown address without a linear scan.
+#[test]
+fn indexed_log_row_rejects_an_unconfigured_pool() {
+    // Given a shared pool index and an unconfigured address.
+    let index = source_test_config.pool_index()
+    let row = source.LogRow {
+        address: "0xbeef",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted with the shared index.
+    let log = row.to_log_with_pools(index)
+    // Then it is skipped.
+    assert(log is null)
+}

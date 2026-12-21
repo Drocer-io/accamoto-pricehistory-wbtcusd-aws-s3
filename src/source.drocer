@@ -127,15 +127,26 @@ fn log_files(day: date, cfg: config.AppConfig): files.FsError ! [string] {
 /// list is a non-optional list of non-optional strings; `date` is preserved as
 /// the source string.
 extend LogRow {
-    /// Converts a projected Parquet row into the decoder's log shape.
+    /// Converts one projected row using a configuration-derived pool index.
+    ///
+    /// # Notes
+    /// This convenience form builds the index for a single row. Batch readers should call
+    /// `to_log_with_pools` with one shared index.
+    pub fn to_log(self, cfg: config.AppConfig): ?uniswap.Log {
+        return self.to_log_with_pools(cfg.pool_index())
+    }
+
+    /// Converts a projected Parquet row using a precomputed pool index.
     ///
     /// # Notes
     /// All eight projected fields must be non-null, and every element of the `topics` list must be
-    /// non-null. Rows with a missing value are skipped, as are rows from addresses that are not
-    /// configured pools. The returned `topics` list is a non-optional list of non-optional strings;
+    /// non-null. Rows with a missing value are skipped, as are rows whose lowercased address is not
+    /// in the index. The returned `topics` list is a non-optional list of non-optional strings;
     /// `date` is preserved as the source string.
-    pub fn to_log(self, cfg: config.AppConfig): ?uniswap.Log {
+    pub fn to_log_with_pools(self, pool_index: map[string, bool]): ?uniswap.Log {
         if (self.address is null) { return null }
+        let address = self.address!!
+        if (pool_index[address.lowercase()] is null) { return null }
         if (self.topics is null) { return null }
         if (self.data is null) { return null }
         if (self.transaction_index is null) { return null }
@@ -143,7 +154,6 @@ extend LogRow {
         if (self.transaction_hash is null) { return null }
         if (self.block_number is null) { return null }
         if (self.date is null) { return null }
-        let address = self.address!!
         let topics_value = self.topics!!
         let data = self.data!!
         let transaction_index = self.transaction_index!!
@@ -151,7 +161,6 @@ extend LogRow {
         let transaction_hash = self.transaction_hash!!
         let block_number = self.block_number!!
         let date = self.date!!
-        if (not cfg.is_pool(address)) { return null }
         mut let topics = []
         for (topic in topics_value) {
             if (topic is null) { return null }
@@ -219,6 +228,7 @@ pub extend DayResult {
         let store = files.FileSystem.open(root, null, region, null) catch {
             return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
         }
+        let pool_index = cfg.pool_index()
         mut let acc = uniswap.TradeAccumulator.empty()
         for (path in paths) {
             let blob = store.blob(path) catch {
@@ -232,7 +242,7 @@ pub extend DayResult {
             }
             for (batch in scanner) {
                 for (row in batch) {
-                    let log = row.to_log(cfg)
+                    let log = row.to_log_with_pools(pool_index)
                     if (log is not null) {
                         acc = acc.apply_log(log, cfg)
                     }

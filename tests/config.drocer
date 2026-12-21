@@ -141,3 +141,17 @@ fn parse_keeps_the_last_duplicate_key() {
     // Then the last value wins.
     assert(parsed.symbol == "U")
 }
+
+
+/// Checks that the pool index uses lowercase keys.
+#[test]
+fn pool_index_keys_are_lowercase() {
+    // Given a configuration with a lowercased pool address.
+    let parsed = config.AppConfig.parse(body)
+    // When the pool index is built.
+    let index = parsed.pool_index()
+    // Then lowercase lookups succeed and other casing does not.
+    assert(index["0xp"] == true)
+    assert(index["0XP"] is null)
+    assert(index["0xunknown"] is null)
+}

@@ -18,7 +18,7 @@ From the repository root:
 drocer test
 ```
 
-The suite reports 99 tests, 99 passed and 0 failed. It combines inline unit tests for job date and
+The suite reports 102 tests, 102 passed and 0 failed. It combines inline unit tests for job date and
 checkpoint helpers with integration tests for the configuration model, Candle storage, source-row
 projection, Uniswap v2/v3 decoding and aggregation, JSON export, and the stored end-to-end pipeline.
 It also includes adversarial-input tests and targeted regressions. It does not prove live S3
@@ -47,7 +47,8 @@ version with the requirements; the fixture documentation is in
 The project processes one UTC date at a time:
 
 1. `src/source.drocer` lists the date partition, projects eight Parquet columns and filters records
-   to the configured pool addresses.
+   to the configured pool addresses using a precomputed lowercased pool index. Non-pool rows are
+   rejected before their remaining fields are extracted.
 2. `src/uniswap.drocer` decodes Uniswap v2 and v3 `Swap` events, converts both token amounts to
    human units and accumulates them in block, transaction and log order. Malformed or out-of-range
    words, same-sign v3 amounts, unsupported protocols and pools without exactly one WBTC side are
@@ -130,8 +131,8 @@ date; `--restart` clears that cursor and starts at the configured date again.
 drocer run backfill --grant fs,net
 ```
 
-The backfill can take days. Do not run another writing job against the same store while it is
-active.
+The backfill can take days: each date scans every row of the day's AWS logs object, and S3 range
+reads dominate. Do not run another writing job against the same store while it is active.
 
 ### Daily update
 

@@ -4,8 +4,8 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
 - **Priority:** operator visibility; the job runs but the terminal shows no progress
-- **Status:** Open
-- **Drocer:** 21 December 2026 build, SHA-256
+- **Status:** Resolved in the rebuilt 21 December 2026 build
+- **Drocer:** failing build was 21 December 2026, SHA-256
   `85a106e5c63756640416f4f0521ef75af2beb7bd11045b28b8b0a924e50a5693`
 
 ## Summary
@@ -62,3 +62,12 @@ first verb in the failing invocation is `dev` (a CLI verb) from `--profile dev`,
 
 The workaround is to omit the explicit dev profile (it is the project default) or place the profile
 after the entry, but the default invocation form should not be silent.
+
+
+## Resolution
+
+The rebuilt binary with SHA-256
+`7a67248bb83a12bf1de11b1387ec84ce6324a2dadc872050c0be1088008156b7` displays the terminal
+progress bar for `drocer --profile dev run backfill --grant fs,net`. The stderr-capture workaround is
+no longer needed. The display refreshes when each date-completion progress report arrives; the
+integer 1% step is a separate display-granularity question.
