@@ -1,0 +1,65 @@
+//! Regression tests for historical defects and recomputation behaviour.
+
+let candles = @import("../src/candles.drocer")
+let config = @import("../src/config.drocer")
+let export = @import("../src/export.drocer")
+let std_text = @import("std/text")
+let support = @import("./support.drocer")
+let uniswap = @import("../src/uniswap.drocer")
+
+/// One WBTC in raw 8-decimal units.
+let regression_one_wbtc = 100000000
+/// One hundred thousand USDC in raw 6-decimal units.
+let regression_100k_usd = 100000000000
+
+/// Recomputing a stored day keeps one row and the replacement values.
+#[test]
+#[read]
+#[write]
+fn recomputing_a_day_is_idempotent() {
+    // Given a stored day.
+    let cfg = config.AppConfig.support_config()
+    let data = support.support_v2_payload(regression_one_wbtc, 0, 0, regression_100k_usd)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    let candle = candles.Candle.for_day("2025-01-01", [log], cfg)!!
+    let _ = candle.upsert()
+    // When the same row is upserted again.
+    let _ = candle.upsert()
+    // Then the table still holds one row.
+    let rows = candles.read_candles()
+    assert(length(rows) == 1)
+    assert(rows[0].trade_count == 1)
+}
+
+/// A v3 swap with a negative side remains decodable after the signed-amount regression.
+#[test]
+fn negative_v3_amounts_remain_supported() {
+    // Given a v3 payload with a negative WBTC amount and a positive quote amount.
+    let data = support.support_v3_payload(-regression_one_wbtc, regression_100k_usd)
+    let log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the magnitude is used with the correct orientation.
+    assert(candle.open == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.volume_usd == 100000.0)
+}
+
+/// A stored gap across 29 February is still reported.
+#[test]
+#[read]
+#[write]
+fn leap_day_gap_remains_in_the_export() {
+    // Given stored candles on both sides of a leap day.
+    let cfg = config.AppConfig.support_config()
+    let first = support.support_v2_payload(regression_one_wbtc, 0, 0, regression_100k_usd)
+    let second = support.support_v2_payload(regression_one_wbtc, 0, 0, regression_100k_usd)
+    let first_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, first, 100, 0, 0, "0x1")
+    let second_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, second, 101, 0, 0, "0x2")
+    let _ = candles.Candle.for_day("2024-02-28", [first_log], cfg)!!.upsert()
+    let _ = candles.Candle.for_day("2024-03-01", [second_log], cfg)!!.upsert()
+    // When the table is exported.
+    let document = export.render_json(candles.read_candles(), null, null, "2024-03-02T00:00:00Z", cfg)
+    // Then the leap day appears in the gap list.
+    assert(document.contains("\"2024-02-29\""))
+}

@@ -112,3 +112,80 @@ job daily_update(target: ?date = null) {
     checkpoint.set("failures", "0")
     progress("daily", completed, total, iso_date(end))
 }
+
+/// Checks that a missing failure counter is treated as zero.
+#[test]
+fn parse_count_null_is_zero() {
+    // Given no checkpoint value.
+    let value: ?string = null
+    // When the failure counter is parsed.
+    let count = parse_count(value)
+    // Then it starts from zero.
+    assert(count == 0)
+}
+
+/// Checks that an unparseable failure counter is treated as zero.
+#[test]
+fn parse_count_invalid_is_zero() {
+    // Given a corrupt checkpoint value.
+    let value: ?string = "not-a-number"
+    // When the failure counter is parsed.
+    let count = parse_count(value)
+    // Then it starts from zero.
+    assert(count == 0)
+}
+
+/// Checks that an empty failure counter is treated as zero.
+#[test]
+fn parse_count_empty_is_zero() {
+    // Given an empty checkpoint value.
+    let value: ?string = ""
+    // When the failure counter is parsed.
+    let count = parse_count(value)
+    // Then it starts from zero.
+    assert(count == 0)
+}
+
+/// Checks that a positive failure counter is preserved.
+#[test]
+fn parse_count_positive_is_preserved() {
+    // Given the second consecutive incomplete run.
+    let value: ?string = "2"
+    // When the failure counter is parsed.
+    let count = parse_count(value)
+    // Then it is two.
+    assert(count == 2)
+}
+
+/// Checks that a negative failure counter is preserved as parsed.
+#[test]
+fn parse_count_negative_is_preserved() {
+    // Given a signed counter value.
+    let value: ?string = "-1"
+    // When the failure counter is parsed.
+    let count = parse_count(value)
+    // Then the parser does not clamp it.
+    assert(count == -1)
+}
+
+/// Checks the zero-padded ISO form used by daily progress messages.
+#[test]
+fn daily_iso_date_zero_pads_the_day() {
+    // Given an early-month date.
+    let day: date = "2024-03-04"
+    // When it is formatted for progress.
+    let label = iso_date(day)
+    // Then both components are padded.
+    assert(label == "2024-03-04")
+}
+
+/// Checks the daily window arithmetic across a month boundary.
+#[test]
+fn daily_add_days_crosses_a_month_boundary() {
+    // Given the last day of January in a leap year.
+    let day: date = "2024-01-31"
+    // When one day is added.
+    let result = add_days(day, 1)
+    // Then it becomes the first of February.
+    assert(iso_date(result) == "2024-02-01")
+}

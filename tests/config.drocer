@@ -1,12 +1,16 @@
 //! Regression tests for decoding the nested project configuration.
 
 let config = @import("../src/config.drocer")
+let std_text = @import("std/text")
 
 let body = "{{\"symbol\":\"T\",\"interval\":\"1d\",\"candle_timezone\":\"UTC\",\"source\":{{\"bucket\":\"b\",\"prefix\":\"p\",\"version\":\"v\",\"region\":\"r\",\"tables\":[\"logs\"],\"anonymous\":true}},\"tokens\":[{{\"symbol\":\"WBTC\",\"address\":\"0xa\",\"decimals\":8}}],\"pools\":[{{\"address\":\"0xp\",\"protocol\":\"uniswap_v2\",\"fee\":0,\"token0\":\"0xa\",\"token1\":\"0xb\"}}],\"schedule\":{{\"time\":\"02:00\",\"timezone\":\"Europe/Berlin\"}},\"correction_window_days\":7,\"backfill_start_date\":\"2020-05-01\",\"algorithm_version\":\"1\",\"json_precision\":8}}"
 
 /// Decodes a nested fixture and checks the fields used by the pipeline.
 #[test]
 fn parses_versioned_config() {
+    // Given nested configuration JSON.
+    // When it is decoded.
+    // Then the pipeline fields are populated.
     let parsed = config.AppConfig.parse(body)
     assert(parsed.symbol == "T")
     assert(parsed.source.bucket == "b")
@@ -17,4 +21,123 @@ fn parses_versioned_config() {
     assert(parsed.pools[0].protocol == "uniswap_v2")
     assert(parsed.schedule.timezone == "Europe/Berlin")
     assert(parsed.json_precision == 8)
+}
+
+/// Checks the source root composed from bucket and prefix.
+#[test]
+fn source_url_joins_bucket_prefix_and_logs() {
+    // Given a parsed configuration with bucket b and prefix p.
+    let parsed = config.AppConfig.parse(body)
+    // When the source root is requested.
+    let url = parsed.source_url()
+    // Then the logs table is appended to the dataset root.
+    assert(url == "s3://b/p/logs")
+}
+
+/// Checks case-insensitive pool lookup and the returned pool metadata.
+#[test]
+fn find_pool_matches_address_case_insensitively() {
+    // Given a configured pool address in lowercase.
+    let parsed = config.AppConfig.parse(body)
+    // When the address is looked up with uppercase hexadecimal.
+    let pool = parsed.find_pool("0XP")!!
+    // Then the configured pool is returned.
+    assert(pool.address == "0xp")
+    assert(pool.protocol == "uniswap_v2")
+    assert(pool.fee == 0)
+    assert(parsed.is_pool("0xP"))
+}
+
+/// Checks that an unknown pool address is not found.
+#[test]
+fn find_pool_returns_null_for_an_unknown_address() {
+    // Given a parsed configuration.
+    let parsed = config.AppConfig.parse(body)
+    // When an address not in the pool list is searched.
+    let pool = parsed.find_pool("0xunknown")
+    // Then no pool is returned and membership is false.
+    assert(pool is null)
+    assert(not parsed.is_pool("0xunknown"))
+}
+
+/// Checks WBTC discovery by exact symbol.
+#[test]
+fn wbtc_token_returns_the_configured_token() {
+    // Given configuration with a WBTC token.
+    let parsed = config.AppConfig.parse(body)
+    // When the WBTC token is requested.
+    let token = parsed.wbtc_token()!!
+    // Then the symbol, address and decimals are returned.
+    assert(token.symbol == "WBTC")
+    assert(token.address == "0xa")
+    assert(token.decimals == 8)
+}
+
+/// Checks that a missing WBTC token returns null.
+#[test]
+fn wbtc_token_is_null_when_no_wbtc_symbol_exists() {
+    // Given a configuration whose only token has a different symbol.
+    let without_wbtc = body.replace("\"symbol\":\"WBTC\"", "\"symbol\":\"USDC\"")
+    let parsed = config.AppConfig.parse(without_wbtc)
+    // When the WBTC token is requested.
+    let token = parsed.wbtc_token()
+    // Then no token is returned.
+    assert(token is null)
+}
+
+/// Checks that WBTC symbol matching is case-sensitive.
+#[test]
+fn wbtc_token_does_not_match_a_lowercase_symbol() {
+    // Given a lowercase token symbol.
+    let lowercase = body.replace("\"symbol\":\"WBTC\"", "\"symbol\":\"wbtc\"")
+    let parsed = config.AppConfig.parse(lowercase)
+    // When the WBTC token is requested.
+    let token = parsed.wbtc_token()
+    // Then it is not found.
+    assert(token is null)
+}
+
+/// Checks token decimal lookup by case-insensitive address.
+#[test]
+fn token_decimals_finds_a_known_address_case_insensitively() {
+    // Given a configured token address in lowercase.
+    let parsed = config.AppConfig.parse(body)
+    // When decimals are requested with uppercase hexadecimal.
+    let decimals = parsed.token_decimals("0XA")
+    // Then the configured precision is returned.
+    assert(decimals == 8)
+}
+
+/// Checks that an unknown token address yields zero decimals.
+#[test]
+fn token_decimals_returns_zero_for_an_unknown_address() {
+    // Given a parsed configuration.
+    let parsed = config.AppConfig.parse(body)
+    // When decimals are requested for an unknown token.
+    let decimals = parsed.token_decimals("0xunknown")
+    // Then zero marks the precision as unusable.
+    assert(decimals == 0)
+}
+
+/// Checks that unknown top-level JSON fields do not alter decoding.
+#[test]
+fn parse_ignores_unknown_json_fields() {
+    // Given a valid body with an additional unknown field.
+    let with_extra = body.remove_suffix("}") + ",\"extra\":1}"
+    // When it is decoded.
+    let parsed = config.AppConfig.parse(with_extra)
+    // Then the known fields are unchanged.
+    assert(parsed.symbol == "T")
+    assert(parsed.source_url() == "s3://b/p/logs")
+}
+
+/// Checks the decoder's documented duplicate-key rule.
+#[test]
+fn parse_keeps_the_last_duplicate_key() {
+    // Given a body with the symbol field repeated.
+    let duplicate = body.replace("\"symbol\":\"T\"", "\"symbol\":\"T\",\"symbol\":\"U\"")
+    // When it is decoded.
+    let parsed = config.AppConfig.parse(duplicate)
+    // Then the last value wins.
+    assert(parsed.symbol == "U")
 }

@@ -33,8 +33,8 @@ pub let Token = record {
 /// descriptive metadata (the v3 fee tier); the decoder does not use it because
 /// the swap event topic already distinguishes the protocol. `token0` and
 /// `token1` are the pool's on-chain token order; the decoder uses that order to
-/// decide which side is WBTC. The configuration is expected to contain exactly
-/// one WBTC token in the pair; the decoder does not validate that invariant.
+/// decide which side is WBTC. The decoder requires exactly one token in the
+/// pair to be the configured WBTC address and ignores pools that do not.
 #[derive(Json)]
 pub let Pool = record {
     /// Pool contract address.

@@ -7,6 +7,9 @@ let candles = @import("../src/candles.drocer")
 #[read]
 #[write]
 fn candle_round_trips() {
+    // Given a complete candle row.
+    // When it is appended and looked up by date.
+    // Then the stored fields round-trip.
     let table = @table(candles.Candle)
     let day: date = "2025-01-01"
     let row = candles.Candle {
@@ -62,6 +65,9 @@ extend candles.Candle {
 #[read]
 #[write]
 fn upserts_a_candle() {
+    // Given a stored candle row.
+    // When a new row with the same date is upserted.
+    // Then the row is replaced without changing its key.
     candles.Candle.sample(1.010).append()
     candles.Candle.sample(1.020).upsert()
     let table = @table(candles.Candle)
@@ -70,4 +76,138 @@ fn upserts_a_candle() {
     assert(stored.close == 1.020)
     assert(stored.trade_count == 3)
     assert(stored.algorithm_version == "1")
+}
+
+extend candles.Candle {
+    /// Builds a fixture candle for a specific day.
+    fn sample_for(day_text: string, close: decimal): candles.Candle {
+        let day = time.date_of(time.parse_rfc3339(day_text + "T00:00:00Z"))
+        return candles.Candle {
+            date: day,
+            open: 1.0,
+            high: 2.0,
+            low: 0.5,
+            close: close,
+            volume_wbtc: 2.5,
+            volume_usd: 2.525,
+            vwap: 1.01,
+            trade_count: 3,
+            first_trade_ref: "block:1 tx:0x1 log:0",
+            last_trade_ref: "block:2 tx:0x2 log:1",
+            source_partition: "v1.0/eth/logs/date=" + day_text,
+            source_version: "v1.0",
+            algorithm_version: "1",
+        }
+    }
+}
+
+/// Reads an empty candle table as an empty snapshot.
+#[test]
+#[read]
+fn read_candles_returns_empty_for_a_fresh_store() {
+    // Given a fresh store with no candle rows.
+    // When the candle snapshot is read.
+    let rows = candles.read_candles()
+    // Then it contains no rows.
+    assert(length(rows) == 0)
+}
+
+/// Returns candles in ascending date order regardless of insertion order.
+#[test]
+#[read]
+#[write]
+fn read_candles_returns_ascending_dates() {
+    // Given rows inserted out of date order.
+    candles.Candle.sample_for("2025-01-03", 1.03).append()
+    candles.Candle.sample_for("2025-01-01", 1.01).append()
+    candles.Candle.sample_for("2024-12-31", 0.99).append()
+    // When the candle snapshot is read.
+    let rows = candles.read_candles()
+    // Then dates are ascending and each row is present.
+    let first: date = "2024-12-31"
+    let second: date = "2025-01-01"
+    let third: date = "2025-01-03"
+    assert(length(rows) == 3)
+    assert(rows[0].date == first)
+    assert(rows[1].date == second)
+    assert(rows[2].date == third)
+}
+
+/// Inserts through upsert when the date is absent.
+#[test]
+#[read]
+#[write]
+fn upsert_inserts_when_the_date_is_absent() {
+    // Given no row for the date.
+    // When an upsert runs.
+    let _ = candles.Candle.sample(1.010).upsert()
+    // Then one row exists.
+    let rows = candles.read_candles()
+    assert(length(rows) == 1)
+    assert(rows[0].close == 1.010)
+}
+
+/// Replaces every data and provenance field while keeping the key.
+#[test]
+#[read]
+#[write]
+fn upsert_replaces_every_field() {
+    // Given an existing row.
+    candles.Candle.sample(1.010).append()
+    let table = @table(candles.Candle)
+    let day: date = "2025-01-01"
+    let original = table.get(candles.CandleKey { date: day })!!
+    // When a replacement row for the same date is upserted.
+    let replacement = candles.Candle {
+        date: day,
+        open: 2.0,
+        high: 3.0,
+        low: 1.0,
+        close: 2.5,
+        volume_wbtc: 7.0,
+        volume_usd: 17.5,
+        vwap: 2.5,
+        trade_count: 9,
+        first_trade_ref: "block:10 tx:0x9 log:1",
+        last_trade_ref: "block:12 tx:0x8 log:2",
+        source_partition: "v1.0/eth/logs/date=replacement",
+        source_version: "v2.0",
+        algorithm_version: "2",
+    }
+    let _ = replacement.upsert()
+    // Then every field is replaced and the key is unchanged.
+    let stored = table.get(candles.CandleKey { date: day })!!
+    assert(original.close == 1.010)
+    assert(stored.date == day)
+    assert(stored.open == 2.0)
+    assert(stored.high == 3.0)
+    assert(stored.low == 1.0)
+    assert(stored.close == 2.5)
+    assert(stored.volume_wbtc == 7.0)
+    assert(stored.volume_usd == 17.5)
+    assert(stored.vwap == 2.5)
+    assert(stored.trade_count == 9)
+    assert(stored.first_trade_ref == "block:10 tx:0x9 log:1")
+    assert(stored.last_trade_ref == "block:12 tx:0x8 log:2")
+    assert(stored.source_partition == "v1.0/eth/logs/date=replacement")
+    assert(stored.source_version == "v2.0")
+    assert(stored.algorithm_version == "2")
+}
+
+/// Leaves a previously read snapshot unchanged after a later write.
+#[test]
+#[read]
+#[write]
+fn read_candles_returns_a_snapshot() {
+    // Given a stored row and a snapshot read.
+    candles.Candle.sample(1.010).append()
+    let before = candles.read_candles()
+    // When the row is replaced.
+    candles.Candle.sample(1.020).upsert()
+    // Then the old snapshot is unchanged and a new read sees the update.
+    let after = candles.read_candles()
+    assert(length(before) == 1)
+    assert(before[0].close == 1.010)
+    assert(length(after) == 1)
+    assert(after[0].close == 1.020)
 }

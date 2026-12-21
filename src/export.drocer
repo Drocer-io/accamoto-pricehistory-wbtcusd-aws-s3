@@ -14,10 +14,52 @@
 
 let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
+let std_text = @import("std/text")
 let std_time = @import("std/time")
 
 /// Version of the export document shape.
 let schema_version = "1"
+
+/// JSON holder used to materialize the control-character table.
+#[derive(Json)]
+let JsonControlString = record {
+    pub value: string,
+}
+
+/// Control characters U+0000 through U+001F, in order.
+let json_control_chars = json.decode("{{\"value\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\u0008\\u0009\\u000a\\u000b\\u000c\\u000d\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"}}", JsonControlString).value
+
+/// Escape sequences for the control characters, in the same order.
+let json_control_escapes = [
+    "\\u0000", "\\u0001", "\\u0002", "\\u0003",
+    "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+    "\\u0008", "\\u0009", "\\u000a", "\\u000b",
+    "\\u000c", "\\u000d", "\\u000e", "\\u000f",
+    "\\u0010", "\\u0011", "\\u0012", "\\u0013",
+    "\\u0014", "\\u0015", "\\u0016", "\\u0017",
+    "\\u0018", "\\u0019", "\\u001a", "\\u001b",
+    "\\u001c", "\\u001d", "\\u001e", "\\u001f",
+]
+
+/// Escapes a string for use as a JSON string value.
+///
+/// # Notes
+/// The output excludes the surrounding quotes. Backslashes and double quotes are escaped first;
+/// the control characters forbidden by JSON are then replaced with `\u00xx` escapes.
+fn json_escape(value: string): string {
+    mut let escaped = value
+    escaped = escaped.replace("\\", "\\\\")
+    escaped = escaped.replace("\"", "\\\"")
+    mut let rest = json_control_chars
+    mut let index = 0
+    while (length(rest) > 0) {
+        let ch = rest.take(1)
+        escaped = escaped.replace(ch, json_control_escapes[index])
+        rest = rest.drop(1)
+        index += 1
+    }
+    return escaped
+}
 
 /// Formats a calendar day from its numeric UTC parts.
 ///
@@ -102,8 +144,9 @@ extend candles.Candle {
 ///
 /// `rows` must be in ascending date order; filtering preserves that order.
 /// `from_day` and `to_day` are inclusive optional bounds. `gaps` is computed
-/// from the filtered rows. `generated_at` is written verbatim as the document's
-/// timestamp, so callers control the clock. The `source` metadata is
+/// from the filtered rows. `generated_at` is encoded as a JSON string, so
+/// callers still control the clock value while quotes and control characters
+/// cannot break the document. The `source` metadata is
 /// `s3://<bucket>/<prefix>`.
 pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, generated_at: string, cfg: config.AppConfig): string {
     mut let selected = []
@@ -113,7 +156,12 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
         }
     }
     let gaps = gap_dates(selected)
-    let source = "s3://" + cfg.source.bucket + "/" + cfg.source.prefix
+    let source = json_escape("s3://" + cfg.source.bucket + "/" + cfg.source.prefix)
+    let symbol = json_escape(cfg.symbol)
+    let interval = json_escape(cfg.interval)
+    let timezone = json_escape(cfg.candle_timezone)
+    let generated = json_escape(generated_at)
+    let algorithm_version = json_escape(cfg.algorithm_version)
     mut let gap_parts = []
     for (gap in gaps) {
         let gap_text = format_date(gap)
@@ -125,7 +173,7 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
     }
     let gaps_json = text.join(gap_parts, ",")
     let candles_json = text.join(candle_parts, ",")
-    return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{cfg.symbol}\",\"interval\":\"{cfg.interval}\",\"timezone\":\"{cfg.candle_timezone}\",\"generatedAt\":\"{generated_at}\",\"source\":\"{source}\",\"algorithmVersion\":\"{cfg.algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
+    return "{{\"schemaVersion\":\"{schema_version}\",\"symbol\":\"{symbol}\",\"interval\":\"{interval}\",\"timezone\":\"{timezone}\",\"generatedAt\":\"{generated}\",\"source\":\"{source}\",\"algorithmVersion\":\"{algorithm_version}\",\"gaps\":[{gaps_json}],\"candles\":[{candles_json}]}}"
 }
 
 /// Builds the export document from the current candle table.

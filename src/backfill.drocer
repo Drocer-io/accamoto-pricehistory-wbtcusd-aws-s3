@@ -116,3 +116,105 @@ job backfill() {
     }
     progress("backfill", completed, total_days, iso_date(last))
 }
+
+/// Checks that a January date is zero-padded for checkpoints and progress.
+#[test]
+fn iso_date_zero_pads_month_and_day() {
+    // Given a January date with single-digit month and day.
+    let day: date = "2024-01-02"
+    // When it is formatted for a checkpoint and a progress item.
+    let text_value = iso_date(day)
+    // Then it uses the zero-padded ISO form.
+    assert(text_value == "2024-01-02")
+}
+
+/// Checks that the leap day formats without shifting the date.
+#[test]
+fn iso_date_formats_a_leap_day() {
+    // Given the leap day of a leap year.
+    let day: date = "2024-02-29"
+    // When it is formatted.
+    let text_value = iso_date(day)
+    // Then the leap day is preserved.
+    assert(text_value == "2024-02-29")
+}
+
+/// Checks that checkpoint text parses to the same UTC calendar day.
+#[test]
+fn date_from_text_reads_the_utc_midnight() {
+    // Given an ISO date checkpoint value.
+    let text_value = "2020-05-01"
+    // When it is parsed into a date.
+    let parsed = date_from_text(text_value)
+    // Then it is the same UTC calendar day.
+    assert(iso_date(parsed) == text_value)
+}
+
+/// Checks date arithmetic across the year boundary.
+#[test]
+fn add_days_crosses_month_and_year_boundaries() {
+    // Given a year-end date.
+    let day: date = "2024-12-31"
+    // When two calendar days are added.
+    let result = add_days(day, 2)
+    // Then the loop crosses into the next year.
+    assert(iso_date(result) == "2025-01-02")
+}
+
+/// Checks backward date arithmetic across the leap day.
+#[test]
+fn add_days_subtracts_across_a_leap_day() {
+    // Given the first day of March in a leap year.
+    let day: date = "2024-03-01"
+    // When one day is subtracted.
+    let result = add_days(day, -1)
+    // Then the result is the leap day.
+    assert(iso_date(result) == "2024-02-29")
+}
+
+/// Checks that the open interval excludes its last date.
+#[test]
+fn days_between_counts_completed_days() {
+    // Given a date range spanning a month boundary.
+    let first: date = "2024-01-30"
+    let last: date = "2024-02-02"
+    // When the open interval is counted.
+    let count = days_between(first, last)
+    // Then the last date is not counted.
+    assert(count == 3)
+}
+
+/// Checks that the open interval includes the leap day.
+#[test]
+fn days_between_includes_the_leap_day() {
+    // Given a range that contains 29 February.
+    let first: date = "2024-02-28"
+    let last: date = "2024-03-01"
+    // When the open interval is counted.
+    let count = days_between(first, last)
+    // Then the leap day contributes one day.
+    assert(count == 2)
+}
+
+/// Checks that a same-date interval is empty.
+#[test]
+fn days_between_same_date_is_zero() {
+    // Given a single date.
+    let day: date = "2024-06-01"
+    // When the open interval is counted.
+    let count = days_between(day, day)
+    // Then it is empty.
+    assert(count == 0)
+}
+
+/// Checks the documented reversed-pair zero result.
+#[test]
+fn days_between_reversed_pair_is_zero() {
+    // Given the documented precondition violated in reverse.
+    let first: date = "2024-06-03"
+    let last: date = "2024-06-01"
+    // When the loop runs.
+    let count = days_between(first, last)
+    // Then it returns zero rather than a negative count.
+    assert(count == 0)
+}

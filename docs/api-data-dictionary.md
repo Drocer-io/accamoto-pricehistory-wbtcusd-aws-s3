@@ -36,7 +36,10 @@ finalized Ethereum data. The `logs` objects are Snappy Parquet with eleven nulla
 
 The source objects are Snappy-compressed Parquet. The project projects the eight used columns and
 has no predicate filter. A null in a projected required field skips the record. The AWS `date` value
-is a UTF-8 string, not a date.
+is a UTF-8 string, not a date. The public `source.LogRow` projection mirrors these eight optional
+columns; `LogRow.to_log` converts a complete, null-free row from a configured pool into the
+decoder's `Log` shape and rejects rows with missing fields, null topic elements or an unconfigured
+address.
 
 The date partition is the UTC day. The source has no block-finality filter in the read path: the
 daily job uses the previous complete UTC day and the backfill stops at it. The metrics are computed
@@ -73,9 +76,13 @@ ordering use block number, transaction index, then log index.
 - Tokens: WBTC (8 decimals), USDC (6), USDT (6).
 - Pools: Uniswap v2 and v3 WBTC/USDC and WBTC/USDT pools from the configuration; v3 fee tiers 100,
   500, 3000 and 10000.
-- Decoding: v2 `Swap` topic `0xd78ad95f...` and v3 `Swap` topic `0xc42079f9...`; amounts are signed
-  two's-complement words. Prices are USD stablecoin per WBTC; there is no minimum trade size and no
-  stablecoin-versus-stablecoin pool.
+- Decoding: v2 `Swap` topic `0xd78ad95f...` and v3 `Swap` topic `0xc42079f9...`. ABI words must be
+  exactly 64 hexadecimal characters after an optional `0x`; hexadecimal is case-insensitive and
+  invalid characters are rejected. v2 amounts are unsigned words in the signed 64-bit range. v3
+  amounts are signed two's-complement words whose magnitudes fit the signed 64-bit range; the two
+  sides must have opposite signs. A pool must contain exactly one configured WBTC address, and both
+  tokens must have positive configured decimals. Prices are USD stablecoin per WBTC; there is no
+  minimum trade size and no stablecoin-versus-stablecoin pool.
 - The `TradeAccumulator` is incrementally applied in batch order. It keeps the first/last order keys
   and prices, high/low, volumes and trade count. It is not serialized into the backfill checkpoint;
   the backfill checkpoint is a date cursor.
@@ -124,7 +131,8 @@ The top-level object is:
 
 Metadata fields come from the project configuration (`symbol`, `interval`, `candle_timezone`,
 `source.bucket` + `source.prefix`, `algorithm_version`, `json_precision`). `schemaVersion` is the
-export contract version (1). `generatedAt` is the host clock in RFC3339 UTC. `gaps` lists UTC dates
+export contract version (1). `generatedAt` is the host clock in RFC3339 UTC. All string fields,
+including `generatedAt`, are JSON-escaped. `gaps` lists UTC dates
 strictly between the first and last selected candle that have no row. It is computed from the
 selected rows, not from the source. Candle values are rendered with `json_precision` decimal places
 (8). `--from`/`--to` are inclusive date filters; rows are sorted by date. The command returns the

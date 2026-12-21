@@ -19,12 +19,19 @@ required by standing order SO-0001.
 | [0012-default-fs-read-root.md](0012-default-fs-read-root.md) | Default the read root to the current working directory | Resolved in the 21 December 2026 build (#4422); project runs default to cwd |
 | [0013-oo-methods-unsupported.md](0013-oo-methods-unsupported.md) | date.add_days / decimal.power_of_ten and extension-import W7906 | Resolved in the 21 December 2026 build; both methods work and extension imports count as uses |
 | [0014-read-only-project-runs.md](0014-read-only-project-runs.md) | Read-only project export while a writer holds the data directory | Resolved in the 21 December 2026 build; read-only project runs use a committed snapshot |
+| [0015-test-external-host-and-project-fixtures.md](0015-test-external-host-and-project-fixtures.md) | Test-mode filesystem and local object-store host with project-relative fixture roots | Open; blocks native config/source fixture tests |
+| [0016-parquet-fixture-writer.md](0016-parquet-fixture-writer.md) | Parquet writer or Swap-log fixture builder | Open; blocks a local positive-swap source fixture |
+| [0017-command-and-job-test-harness.md](0017-command-and-job-test-harness.md) | Native command and job integration test harness | Open; blocks native CLI/job tests |
+| [0018-inline-tests-in-imported-modules.md](0018-inline-tests-in-imported-modules.md) | Clean inline unit tests in modules imported by production code | Open; forces tests to `tests/` and public API exposure |
+| [0019-escaped-backslash-string-lint.md](0019-escaped-backslash-string-lint.md) | Strict lint loses a string boundary after an escaped trailing backslash | Open bug |
+| [0020-unicode-string-escapes.md](0020-unicode-string-escapes.md) | Documented `\uXXXX` string escapes are rejected | Open bug |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0
 (batch #4407): the project now uses `std/parquet`, imported Parquet shape markers and direct job
 imports/`try`/`progress`. Request 0008 is accepted and request 0009 is retracted. Requests 0010–0014
-are resolved in the 21 December 2026 build.
+are resolved in the 21 December 2026 build. Requests 0015–0020 are open and were raised while
+building the native test suite on 2026-12-21.
 
 Evidence for the current state was taken with the installed `drocer 0.10.0.preview` (build
 `20261128-0`) on 2026-12-21; the version banner does not identify the new build reliably.

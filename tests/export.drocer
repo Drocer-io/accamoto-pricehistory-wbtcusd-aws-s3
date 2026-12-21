@@ -3,6 +3,7 @@
 let candles = @import("../src/candles.drocer")
 let config = @import("../src/config.drocer")
 let export = @import("../src/export.drocer")
+let std_text = @import("std/text")
 
 #[derive(Json)]
 let CandleJson = record {
@@ -30,16 +31,36 @@ let ExportDocument = record {
     candles: [CandleJson],
 }
 
+#[derive(Json)]
+let JsonText = record {
+    value: string,
+}
+
+/// Returns every JSON control character U+0000 through U+001F.
+fn control_text(): string {
+    return json.decode("{{\"value\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\u0008\\u0009\\u000a\\u000b\\u000c\\u000d\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"}}", JsonText).value
+}
+
 extend config.AppConfig {
     /// Builds a minimal configuration for the export document tests.
     fn export_test_config(): config.AppConfig {
+        return config.AppConfig.export_test_config_variant("WBTC/USD", "v1.0/eth", "1", 8)
+    }
+
+    /// Builds the export configuration with test-specific metadata and formatting.
+    fn export_test_config_variant(
+        symbol: string,
+        prefix: string,
+        algorithm_version: string,
+        precision: i64,
+    ): config.AppConfig {
         return config.AppConfig {
-            symbol: "WBTC/USD",
+            symbol: symbol,
             interval: "1d",
             candle_timezone: "UTC",
             source: config.Source {
                 bucket: "aws-public-blockchain",
-                prefix: "v1.0/eth",
+                prefix: prefix,
                 version: "v1.0",
                 region: "us-east-2",
                 tables: ["logs"],
@@ -50,8 +71,8 @@ extend config.AppConfig {
             schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
             correction_window_days: 7,
             backfill_start_date: "2020-05-01",
-            algorithm_version: "1",
-            json_precision: 8,
+            algorithm_version: algorithm_version,
+            json_precision: precision,
         }
     }
 }
@@ -82,6 +103,9 @@ extend candles.Candle {
 /// Renders metadata, a gap date and candle rows from sorted input.
 #[test]
 fn renders_metadata_gaps_and_candles() {
+    // Given sorted candle rows with a missing date.
+    // When the export document is rendered.
+    // Then metadata, the gap and both rows are present.
     let rows = [
         candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
         candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
@@ -107,6 +131,9 @@ fn renders_metadata_gaps_and_candles() {
 /// Applies inclusive from/to bounds to the selected candles.
 #[test]
 fn filters_the_export_range() {
+    // Given rows on the first and third of a month.
+    // When the export starts on the second.
+    // Then only the later row is selected and no gap is reported.
     let rows = [
         candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
         candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
@@ -122,6 +149,9 @@ fn filters_the_export_range() {
 /// Detects missing dates across month and leap-year boundaries.
 #[test]
 fn gaps_cross_month_and_leap_year_boundaries() {
+    // Given rows spanning a leap-year month boundary.
+    // When the export document is rendered.
+    // Then the missing leap day is reported.
     let rows = [
         candles.Candle.export_test_candle("2024-02-28", 100.0, 101.0),
         candles.Candle.export_test_candle("2024-03-01", 102.0, 103.0),
@@ -138,6 +168,9 @@ fn gaps_cross_month_and_leap_year_boundaries() {
 #[read]
 #[clock]
 fn exports_the_candle_table() {
+    // Given a seeded candle table.
+    // When the table is exported.
+    // Then both seeded rows and the gap are present.
     let document = export.export_document(null, null, config.AppConfig.export_test_config())
     let parsed = json.decode(document, ExportDocument)
     assert(length(parsed.candles) == 2)
@@ -153,6 +186,9 @@ fn exports_the_candle_table() {
 #[uses_seed("export_candles")]
 #[read]
 fn reads_seed_candles() {
+    // Given a seeded candle table.
+    // When the candle snapshot is read.
+    // Then both rows are present in date order.
     let rows = candles.read_candles()
     let expected: date = "2025-01-01"
     assert(length(rows) == 2)
@@ -166,6 +202,9 @@ fn reads_seed_candles() {
 #[uses_seed("export_candles")]
 #[read]
 fn seed_document_matches_fixture() {
+    // Given seeded rows and an independently constructed fixture.
+    // When both are rendered.
+    // Then the exported documents are identical.
     let rows = candles.read_candles()
     let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     let fixture_rows = [
@@ -174,4 +213,188 @@ fn seed_document_matches_fixture() {
     ]
     let fixture = export.render_json(fixture_rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     assert(document == fixture)
+}
+
+/// Renders an empty candle list with empty gaps.
+#[test]
+fn render_json_handles_empty_rows() {
+    // Given no selected candle rows.
+    let document = export.render_json([], null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
+    // When the document is decoded.
+    let parsed = json.decode(document, ExportDocument)
+    // Then both lists are empty.
+    assert(length(parsed.candles) == 0)
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Renders a single candle without gaps.
+#[test]
+fn render_json_single_row_has_no_gaps() {
+    // Given one selected candle.
+    let rows = [candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0)]
+    // When the document is decoded.
+    let parsed = json.decode(export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config()), ExportDocument)
+    // Then there is no gap between dates.
+    assert(length(parsed.candles) == 1)
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Applies an exclusive upper bound and includes its endpoint.
+#[test]
+fn render_json_respects_the_upper_bound() {
+    // Given rows on two dates and an upper bound on the earlier date.
+    let rows = [
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
+    ]
+    let to: date = "2025-01-01"
+    // When the document is decoded.
+    let parsed = json.decode(export.render_json(rows, null, to, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config()), ExportDocument)
+    // Then the endpoint is included and the later row is excluded.
+    assert(length(parsed.candles) == 1)
+    assert(parsed.candles[0].date == "2025-01-01")
+}
+
+/// Applies both bounds inclusively.
+#[test]
+fn render_json_applies_both_bounds_inclusively() {
+    // Given rows exactly on both bounds.
+    let rows = [
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
+    ]
+    let from: date = "2025-01-01"
+    let to: date = "2025-01-03"
+    // When the document is decoded.
+    let parsed = json.decode(export.render_json(rows, from, to, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config()), ExportDocument)
+    // Then both endpoints remain selected.
+    assert(length(parsed.candles) == 2)
+    assert(length(parsed.gaps) == 1)
+}
+
+/// Returns no rows when the lower bound is after the upper bound.
+#[test]
+fn render_json_returns_empty_when_from_is_after_to() {
+    // Given a reversed range.
+    let rows = [
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
+    ]
+    let from: date = "2025-01-03"
+    let to: date = "2025-01-01"
+    // When the document is decoded.
+    let parsed = json.decode(export.render_json(rows, from, to, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config()), ExportDocument)
+    // Then no row qualifies.
+    assert(length(parsed.candles) == 0)
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Computes gaps only inside the selected span.
+#[test]
+fn render_json_gaps_exclude_dates_before_the_selection() {
+    // Given rows on the first, third and fifth of a month.
+    let rows = [
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
+        candles.Candle.export_test_candle("2025-01-05", 104.0, 105.0),
+    ]
+    let from: date = "2025-01-03"
+    // When the document is decoded.
+    let parsed = json.decode(export.render_json(rows, from, null, "2025-01-06T00:00:00Z", config.AppConfig.export_test_config()), ExportDocument)
+    // Then only the missing fourth is reported.
+    assert(length(parsed.candles) == 2)
+    assert(length(parsed.gaps) == 1)
+    assert(parsed.gaps[0] == "2025-01-04")
+}
+
+/// Uses the configured zero decimal precision for numeric fields.
+#[test]
+fn render_json_honors_zero_precision() {
+    // Given a row and a zero-precision configuration.
+    let rows = [candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0)]
+    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config_variant("WBTC/USD", "v1.0/eth", "1", 0))
+    // Then the JSON numbers have no decimal point.
+    assert(document.contains("\"open\":100,\"high\":100,\"low\":101,\"close\":101,\"volume_wbtc\":1,\"volume_usd\":100000,\"vwap\":100"))
+}
+
+/// Uses the configured two decimal precision for numeric fields.
+#[test]
+fn render_json_honors_two_decimal_precision() {
+    // Given a row and a two-decimal configuration.
+    let rows = [candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0)]
+    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config_variant("WBTC/USD", "v1.0/eth", "1", 2))
+    // Then the JSON numbers have exactly two decimal places.
+    assert(document.contains("\"open\":100.00,\"high\":100.00,\"low\":101.00,\"close\":101.00,\"volume_wbtc\":1.00,\"volume_usd\":100000.00,\"vwap\":100.00"))
+}
+
+/// Escapes quotes, backslashes and all JSON control characters in generatedAt.
+#[test]
+fn render_json_escapes_generated_at() {
+    // Given a timestamp containing quotes, a backslash and every control character.
+    let generated = "prefix" + control_text()
+    let document = export.render_json([], null, null, generated, config.AppConfig.export_test_config())
+    // When the document is decoded.
+    let parsed = json.decode(document, ExportDocument)
+    // Then the string round-trips exactly.
+    assert(parsed.generated_at == generated)
+}
+
+/// Escapes metadata fields supplied by the configuration.
+#[test]
+fn render_json_escapes_metadata() {
+    // Given special characters in metadata and provenance strings.
+    let cfg = config.AppConfig.export_test_config_variant("WBTC\"USD", "p\\q", "1\n2", 8)
+    let document = export.render_json([], null, null, "2025\"01\\T", cfg)
+    // When the document is decoded.
+    let parsed = json.decode(document, ExportDocument)
+    // Then each metadata string round-trips.
+    assert(parsed.symbol == "WBTC\"USD")
+    assert(parsed.source == "s3://aws-public-blockchain/p\\q")
+    assert(parsed.algorithm_version == "1\n2")
+    assert(parsed.generated_at == "2025\"01\\T")
+}
+
+/// Exports an empty table as an empty document.
+#[test]
+#[read]
+#[clock]
+fn export_document_handles_an_empty_table() {
+    // Given a fresh empty candle table.
+    // When the full document is built.
+    let document = export.export_document(null, null, config.AppConfig.export_test_config())
+    // Then it contains no candles and no gaps.
+    let parsed = json.decode(document, ExportDocument)
+    assert(length(parsed.candles) == 0)
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Applies inclusive bounds to the table export.
+#[test]
+#[uses_seed("export_candles")]
+#[read]
+#[clock]
+fn export_document_applies_bounds() {
+    // Given the seeded two-row table.
+    let from: date = "2025-01-02"
+    // When the export is bounded to the second row.
+    let document = export.export_document(from, null, config.AppConfig.export_test_config())
+    // Then only the second row and no gaps are present.
+    let parsed = json.decode(document, ExportDocument)
+    assert(length(parsed.candles) == 1)
+    assert(parsed.candles[0].date == "2025-01-03")
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Formats seeded numeric values with the configured eight decimal places.
+#[test]
+#[uses_seed("export_candles")]
+#[read]
+#[clock]
+fn seeded_export_honors_precision() {
+    // Given the seeded rows and an eight-decimal configuration.
+    // When the table export is rendered.
+    let document = export.export_document(null, null, config.AppConfig.export_test_config())
+    // Then the raw JSON uses eight fractional digits.
+    assert(document.contains("\"open\":100.00000000"))
+    assert(document.contains("\"close\":101.00000000"))
 }

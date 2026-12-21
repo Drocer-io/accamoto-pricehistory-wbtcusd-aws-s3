@@ -16,3 +16,7 @@ separately.
 The project's `source_probe` job reads this local `file://` root through the
 same local Parquet wrapper used by the backfill and reports the object and row
 counts. `tests/integration/source_fixture.sh` runs that probe.
+
+The fixture rows carry Transfer topics and data, not swap events. They exercise
+Parquet projection and counting; swap decoding and aggregation use synthetic
+`Log` records in the native tests.

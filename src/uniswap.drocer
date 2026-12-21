@@ -16,11 +16,12 @@
 //!   `tick` words are not used by this decoder.
 //!
 //! Token amounts are handled as 64-bit magnitudes. A raw amount that exceeds
-//! the signed 64-bit range, or a v3 amount whose magnitude does not fit in the
-//! low 64 bits, is outside the supported decoder range. The configuration's
-//! pool token order determines which side is WBTC; the other token is the
-//! quote side. Prices and VWAP are quote units per WBTC, while the volumes are
-//! kept in WBTC and quote units.
+//! the supported signed 64-bit range, has non-zero upper bits, or is not
+//! lowercase hexadecimal is rejected; v3 amounts must have opposite signs.
+//! The configuration's pool token order determines which side is WBTC; the
+//! other token is the quote side, and exactly one side must match the
+//! configured WBTC address. Prices and VWAP are quote units per WBTC, while
+//! the volumes are kept in WBTC and quote units.
 //!
 //! `TradeAccumulator` is a value updated one swap at a time. It keeps the open
 //! and close trades by chain order (`block`, then transaction index, then log
@@ -30,7 +31,7 @@
 let candles = @import("./candles.drocer")
 let config = @import("./config.drocer")
 let math = @import("std/math")
-let text = @import("std/text")
+let std_text = @import("std/text")
 
 /// Signature of the Uniswap v2 `Swap` event.
 ///
@@ -104,13 +105,42 @@ pub let Trade = record {
     reference: string,
 }
 
+/// Returns whether every character is a lowercase hexadecimal digit.
+fn is_lower_hex(hex: string): bool {
+    mut let rest = hex
+    while (length(rest) > 0) {
+        let ch = rest.take(1)
+        if (not "0123456789abcdef".contains(ch)) { return false }
+        rest = rest.drop(1)
+    }
+    return true
+}
+
+/// Returns whether every character is `0`.
+fn all_zero(hex: string): bool {
+    mut let rest = hex
+    while (length(rest) > 0) {
+        if (rest.take(1) != "0") { return false }
+        rest = rest.drop(1)
+    }
+    return true
+}
+
+/// Returns whether every character is `f`.
+fn all_f(hex: string): bool {
+    mut let rest = hex
+    while (length(rest) > 0) {
+        if (rest.take(1) != "f") { return false }
+        rest = rest.drop(1)
+    }
+    return true
+}
+
 /// Converts one lowercase hexadecimal digit to 0-15.
 ///
 /// # Notes
 ///
-/// Returns 0 for anything that is not a digit or a-f. Callers normalize the
-/// input to lowercase; this helper is deliberately permissive and performs no
-/// validation.
+/// Callers validate with `is_lower_hex` before calling this helper.
 fn hex_digit(ch: string): i64 {
     let digit = ch.parse_i64()
     if (digit is not null) { return digit }
@@ -123,13 +153,12 @@ fn hex_digit(ch: string): i64 {
     return 0
 }
 
-/// Parses a lowercase hexadecimal string as a signed 64-bit magnitude.
+/// Parses a validated 16-character lowercase hexadecimal magnitude.
 ///
 /// # Notes
 ///
-/// The loop treats each character as a nibble; invalid characters become 0.
-/// No overflow check is performed, so callers pass at most the low 16 hex
-/// digits of an amount that is known to fit in the supported signed range.
+/// Validators in this module guarantee that the input has exactly 16 digits and
+/// that the value fits the signed 64-bit range.
 fn parse_hex_i64(hex: string): i64 {
     mut let value: i64 = 0
     mut let rest = hex
@@ -141,13 +170,12 @@ fn parse_hex_i64(hex: string): i64 {
     return value
 }
 
-/// Parses the digitwise 15's complement of a low 64-bit word.
+/// Parses the digitwise 15's complement of a validated low 64-bit word.
 ///
 /// # Notes
 ///
-/// The result is `2^64 - 1 - word`. Adding one (done by `signed_abs`) produces
-/// the two's-complement magnitude of a negative value. The caller supplies the
-/// low 16 hex digits, so the computation is modulo 2^64.
+/// Validators guarantee a negative signed amount whose magnitude fits the
+/// supported signed range, so the complement is at most `i64::MAX - 1`.
 fn parse_complemented_hex_i64(hex: string): i64 {
     mut let value: i64 = 0
     mut let rest = hex
@@ -159,61 +187,84 @@ fn parse_complemented_hex_i64(hex: string): i64 {
     return value
 }
 
-/// Parses the low 64 bits of a 256-bit ABI word.
+/// Parses an unsigned 256-bit word when it fits the supported signed range.
 ///
 /// # Notes
 ///
-/// A word's low half starts at character 48 of its 64 hexadecimal digits.
-fn parse_low_hex(word: string): i64 = parse_hex_i64(word.drop(low_hex_offset))
-
-/// Returns the magnitude of a signed 256-bit ABI word.
-///
-/// # Notes
-///
-/// The top nibble of the full 256-bit word is the sign: 8-f means negative. For
-/// a negative value the low 64-bit word is two's-complemented and incremented.
-/// The implementation supports magnitudes that fit in the signed 64-bit range;
-/// the upper bits of the literal are used only for the sign.
-fn signed_abs(word: string): i64 {
-    let lower = word.lowercase()
-    let low = lower.drop(low_hex_offset)
-    if ("89abcdef".contains(lower.take(1))) {
-        return parse_complemented_hex_i64(low) + 1
-    }
+/// The upper 60 hexadecimal digits must be zero and the low word's top nibble
+/// must be 0-7. Anything outside the supported range returns null; no upper bits
+/// are silently discarded.
+fn parse_unsigned_word(word: string): ?i64 {
+    if (length(word) != hex_word_len) { return null }
+    if (not is_lower_hex(word)) { return null }
+    if (not all_zero(word.take(low_hex_offset))) { return null }
+    let low = word.drop(low_hex_offset)
+    if (not "01234567".contains(low.take(1))) { return null }
     return parse_hex_i64(low)
 }
 
-/// Decodes the four v2 swap amounts and selects the trade direction.
+/// Parses a signed 256-bit word when its magnitude fits the supported range.
 ///
 /// # Notes
 ///
-/// The data must be exactly four 256-bit words. A valid swap has either
-/// `amount0In > 0` and `amount1Out > 0` (token0 in, token1 out) or
-/// `amount1In > 0` and `amount0Out > 0` (token1 in, token0 out). The returned
-/// record is ordered by token index, not by direction. Returns null for a
-/// different data length or when neither direction pattern holds. The token0-in
-/// branch is checked first; a valid v2 swap cannot satisfy both patterns.
+/// A positive word must have zero upper bits and a low word no greater than
+/// `i64::MAX`. A negative word must be sign-extended and its magnitude must be
+/// at most `i64::MAX`; the `i64::MIN` magnitude is rejected because the rest of
+/// the decoder stores magnitudes in `i64`. No upper bits are silently
+/// discarded.
+fn parse_signed_word(word: string): ?i64 {
+    if (length(word) != hex_word_len) { return null }
+    if (not is_lower_hex(word)) { return null }
+    let high = word.take(low_hex_offset)
+    let low = word.drop(low_hex_offset)
+    let sign = word.take(1)
+    if ("01234567".contains(sign)) {
+        if (not all_zero(high)) { return null }
+        if (not "01234567".contains(low.take(1))) { return null }
+        return parse_hex_i64(low)
+    }
+    if ("89abcdef".contains(sign)) {
+        if (not all_f(high)) { return null }
+        if (not "89abcdef".contains(low.take(1))) { return null }
+        if (low == "8000000000000000") { return null }
+        return -(parse_complemented_hex_i64(low) + 1)
+    }
+    return null
+}
+
+/// Returns the absolute value of a signed magnitude that is not `i64::MIN`.
+fn magnitude(value: i64): i64 {
+    if (value < 0) { return -value }
+    return value
+}
+
 extend TradeAmounts {
     /// Decodes the four v2 swap amounts and selects the trade direction.
     ///
     /// # Notes
-    /// The data must be exactly four 256-bit words. A valid swap has either `amount0In > 0` and
-    /// `amount1Out > 0` (token0 in, token1 out) or `amount1In > 0` and `amount0Out > 0` (token1 in,
-    /// token0 out). The returned record is ordered by token index, not by direction. Returns null
-    /// for a different data length or when neither direction pattern holds. The token0-in branch is
+    /// The data must be exactly four 256-bit words, with each amount in the supported signed range.
+    /// A valid swap has either `amount0In > 0` and `amount1Out > 0` (token0 in, token1 out) or
+    /// `amount1In > 0` and `amount0Out > 0` (token1 in, token0 out). The returned record is ordered
+    /// by token index, not by direction. Returns null for a different data length, malformed hex,
+    /// out-of-range amounts, or when neither direction pattern holds. The token0-in branch is
     /// checked first; a valid v2 swap cannot satisfy both patterns.
     fn from_v2(data: string): ?TradeAmounts {
         let body = data.lowercase().remove_prefix("0x")
         if (length(body) != hex_word_len * 4) { return null }
-        let a0_in = parse_low_hex(body.take(hex_word_len))
-        let a1_in = parse_low_hex(body.drop(hex_word_len).take(hex_word_len))
-        let a0_out = parse_low_hex(body.drop(hex_word_len * 2).take(hex_word_len))
-        let a1_out = parse_low_hex(body.drop(hex_word_len * 3).take(hex_word_len))
-        if (a0_in > 0 and a1_out > 0) {
-            return TradeAmounts { token0: a0_in, token1: a1_out }
+        let a0_in = parse_unsigned_word(body.take(hex_word_len))
+        let a1_in = parse_unsigned_word(body.drop(hex_word_len).take(hex_word_len))
+        let a0_out = parse_unsigned_word(body.drop(hex_word_len * 2).take(hex_word_len))
+        let a1_out = parse_unsigned_word(body.drop(hex_word_len * 3).take(hex_word_len))
+        if (a0_in is null or a1_in is null or a0_out is null or a1_out is null) { return null }
+        let amount0_in = a0_in!!
+        let amount1_in = a1_in!!
+        let amount0_out = a0_out!!
+        let amount1_out = a1_out!!
+        if (amount0_in > 0 and amount1_out > 0) {
+            return TradeAmounts { token0: amount0_in, token1: amount1_out }
         }
-        if (a1_in > 0 and a0_out > 0) {
-            return TradeAmounts { token0: a0_out, token1: a1_in }
+        if (amount1_in > 0 and amount0_out > 0) {
+            return TradeAmounts { token0: amount0_out, token1: amount1_in }
         }
         return null
     }
@@ -222,15 +273,20 @@ extend TradeAmounts {
     ///
     /// # Notes
     /// The data must be exactly five 256-bit words. Only the first two words are used; the price,
-    /// liquidity and tick words are ignored. The sign relationship between the two amounts is not
-    /// checked here; the event semantics provide one input and one output. Returns null for a
-    /// different data length.
+    /// liquidity and tick words are ignored. Both amounts must be in the supported signed range
+    /// and have opposite signs, as one side of a swap is an input and the other an output. Returns
+    /// null for a different data length, malformed hex, out-of-range amounts, zero amounts or
+    /// same-sign amounts.
     fn from_v3(data: string): ?TradeAmounts {
         let body = data.lowercase().remove_prefix("0x")
         if (length(body) != hex_word_len * 5) { return null }
-        let amount0 = signed_abs(body.take(hex_word_len))
-        let amount1 = signed_abs(body.drop(hex_word_len).take(hex_word_len))
-        return TradeAmounts { token0: amount0, token1: amount1 }
+        let amount0 = parse_signed_word(body.take(hex_word_len))
+        let amount1 = parse_signed_word(body.drop(hex_word_len).take(hex_word_len))
+        if (amount0 is null or amount1 is null) { return null }
+        let raw0 = amount0!!
+        let raw1 = amount1!!
+        if (not ((raw0 > 0 and raw1 < 0) or (raw0 < 0 and raw1 > 0))) { return null }
+        return TradeAmounts { token0: magnitude(raw0), token1: magnitude(raw1) }
     }
 }
 
@@ -240,13 +296,17 @@ extend Log {
     /// # Notes
     /// The pool's `token0`/`token1` order determines which decoded amount is WBTC; the other token
     /// is the quote side. Both sides must be positive and both tokens must have a positive decimal
-    /// precision. The price is quote units per WBTC at 18 decimal places, and the amounts are
-    /// converted from raw units to human units. Returns null when WBTC is missing, a token
+    /// precision. Exactly one token in the pair must be the configured WBTC address. The price is
+    /// quote units per WBTC at 18 decimal places, and the amounts are converted from raw units to
+    /// human units. Returns null when WBTC is missing, neither or both tokens are WBTC, a token
     /// precision is unknown or zero, or either amount is not positive.
     fn make_trade(self, pool: config.Pool, cfg: config.AppConfig, amounts: TradeAmounts): ?Trade {
         let wbtc = cfg.wbtc_token()
         if (wbtc is null) { return null }
-        let wbtc_is_token0 = pool.token0.equals_ignore_case(wbtc.address)
+        let token0_is_wbtc = pool.token0.equals_ignore_case(wbtc.address)
+        let token1_is_wbtc = pool.token1.equals_ignore_case(wbtc.address)
+        if (token0_is_wbtc == token1_is_wbtc) { return null }
+        let wbtc_is_token0 = token0_is_wbtc
         mut let wbtc_raw = amounts.token1
         mut let quote_raw = amounts.token0
         mut let quote_address = pool.token0

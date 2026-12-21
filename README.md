@@ -18,9 +18,11 @@ From the repository root:
 drocer test
 ```
 
-The suite reports 14 tests, 14 passed and 0 failed. It covers the configuration model, the Candle
-table, the Uniswap v2/v3 decoders and the JSON export. It does not prove live S3 access or the
-accuracy of a real day.
+The suite reports 99 tests, 99 passed and 0 failed. It combines inline unit tests for job date and
+checkpoint helpers with integration tests for the configuration model, Candle storage, source-row
+projection, Uniswap v2/v3 decoding and aggregation, JSON export, and the stored end-to-end pipeline.
+It also includes adversarial-input tests and targeted regressions. It does not prove live S3
+access, the job or CLI process boundary, or the accuracy of a real day.
 
 The Parquet input path has a separate local check. It reads one synthetic object containing two
 rows:
@@ -47,7 +49,9 @@ The project processes one UTC date at a time:
 1. `src/source.drocer` lists the date partition, projects eight Parquet columns and filters records
    to the configured pool addresses.
 2. `src/uniswap.drocer` decodes Uniswap v2 and v3 `Swap` events, converts both token amounts to
-   human units and accumulates them in block, transaction and log order.
+   human units and accumulates them in block, transaction and log order. Malformed or out-of-range
+   words, same-sign v3 amounts, unsupported protocols and pools without exactly one WBTC side are
+   ignored.
 3. The per-day accumulator records the first and last prices, high and low, the WBTC and USD
    volumes and the trade count. It emits a `Candle` only after at least one qualifying trade.
 4. `src/candles.drocer` stores one row per UTC date. `src/export.drocer` renders the JSON contract
@@ -85,9 +89,10 @@ drocer run export-wbtc-ohlc --grant fs,net --from 2020-07-01 --to 2020-07-01
 ```
 
 The exporter reads `config.json` and the candle table. JSON values are 8-decimal numbers and dates
-are ISO `YYYY-MM-DD`; `generatedAt` uses the host clock. `--out` writes the same document atomically
-and requires a write root. The command is read-only and reads a committed snapshot, so it can run
-while a backfill holds the data directory; writes remain exclusive.
+are ISO `YYYY-MM-DD`; `generatedAt` uses the host clock. String fields, including `generatedAt` and
+configuration metadata, are JSON-escaped. `--out` writes the same document atomically and requires a
+write root. The command is read-only and reads a committed snapshot, so it can run while a backfill
+holds the data directory; writes remain exclusive.
 
 The complete document shape, field semantics and gap rules are in the
 [API and data dictionary](docs/api-data-dictionary.md).

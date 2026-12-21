@@ -1,0 +1,307 @@
+//! Penetration tests for hostile or malformed swap source data.
+
+let candles = @import("../src/candles.drocer")
+let config = @import("../src/config.drocer")
+let std_text = @import("std/text")
+let support = @import("./support.drocer")
+let uniswap = @import("../src/uniswap.drocer")
+
+/// Number of hexadecimal characters in the upper 192 bits.
+let test_high_len = 48
+/// Number of hexadecimal characters in the low 64 bits.
+let test_low_len = 16
+/// Number of hexadecimal characters in a 256-bit word.
+let test_word_len = 64
+
+/// Rejects malformed v2 hexadecimal data.
+#[test]
+fn v2_malformed_hex_is_ignored() {
+    // Given a v2 payload with one non-hex digit.
+    let bad = support.support_v2_payload(1, 0, 0, 2).replace("1", "g")
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, bad, 100, 0, 0, "0x1")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())
+    // Then no candle is produced.
+    assert(candle is null)
+}
+
+/// Rejects malformed v3 hexadecimal data.
+#[test]
+fn v3_malformed_hex_is_ignored() {
+    // Given a v3 payload with one non-hex digit.
+    let bad = support.support_v3_payload(-2, 3).replace("3", "g")
+    let log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, bad, 100, 0, 0, "0x1")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())
+    // Then no candle is produced.
+    assert(candle is null)
+}
+
+/// Rejects v2 payloads with no input/output direction.
+#[test]
+fn v2_zero_direction_is_ignored() {
+    // Given a v2 payload with four zero amounts.
+    let data = support.support_v2_payload(0, 0, 0, 0)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())
+    // Then no candle is produced.
+    assert(candle is null)
+}
+
+/// Rejects v2 amounts above the supported range and words with non-zero upper bits.
+#[test]
+fn v2_out_of_range_words_are_ignored() {
+    // Given a word whose low bit is above i64::MAX and a word with upper bits set.
+    let high_zero = text.pad_start("", test_high_len, "0")
+    let zero_word = text.pad_start("", test_word_len, "0")
+    let one_word = text.pad_start(text.format_hex(1, test_low_len), test_word_len, "0")
+    let overflow_word = high_zero + "8000000000000000"
+    let high_bits_word = "1" + text.pad_start("", test_high_len - 1, "0") + text.format_hex(1, test_low_len)
+    let overflow_data = support.support_v2_payload_words(overflow_word, zero_word, zero_word, one_word)
+    let high_bits_data = support.support_v2_payload_words(high_bits_word, zero_word, zero_word, one_word)
+    let overflow_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, overflow_data, 100, 0, 0, "0x1")
+    let high_bits_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, high_bits_data, 101, 0, 0, "0x2")
+    // When both days are decoded.
+    let overflow_candle = candles.Candle.for_day("2025-01-01", [overflow_log], config.AppConfig.support_config())
+    let high_bits_candle = candles.Candle.for_day("2025-01-01", [high_bits_log], config.AppConfig.support_config())
+    // Then neither forms a trade.
+    assert(overflow_candle is null)
+    assert(high_bits_candle is null)
+}
+
+/// Rejects v2 data with too many or too few words.
+#[test]
+fn v2_wrong_lengths_are_ignored() {
+    // Given one short and one long v2 payload.
+    let high_zero = text.pad_start("", test_high_len, "0")
+    let zero_word = text.pad_start("", test_word_len, "0")
+    let one_word = text.pad_start(text.format_hex(1, test_low_len), test_word_len, "0")
+    let too_short = support.support_v2_payload_words(one_word, zero_word, zero_word, "0")
+    let too_long = support.support_v2_payload(1, 0, 0, 2) + "0"
+    let short_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, too_short, 100, 0, 0, "0x1")
+    let long_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, too_long, 101, 0, 0, "0x2")
+    // When both are decoded.
+    let short_candle = candles.Candle.for_day("2025-01-01", [short_log], config.AppConfig.support_config())
+    let long_candle = candles.Candle.for_day("2025-01-01", [long_log], config.AppConfig.support_config())
+    // Then both are ignored.
+    assert(short_candle is null)
+    assert(long_candle is null)
+}
+
+/// Rejects v3 amounts with the same sign or either amount zero.
+#[test]
+fn v3_same_sign_and_zero_amounts_are_ignored() {
+    // Given four invalid sign combinations.
+    let both_positive = support.support_v3_payload(2, 3)
+    let both_negative = support.support_v3_payload(-2, -3)
+    let first_zero = support.support_v3_payload(0, 4)
+    let second_zero = support.support_v3_payload(-2, 0)
+    let logs = [
+        uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, both_positive, 100, 0, 0, "0x1"),
+        uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, both_negative, 101, 0, 0, "0x2"),
+        uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, first_zero, 102, 0, 0, "0x3"),
+        uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, second_zero, 103, 0, 0, "0x4"),
+    ]
+    // When all four days are decoded.
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.support_config())
+    // Then none contributes.
+    assert(candle is null)
+}
+
+/// Rejects v3 amounts at i64::MIN and above the supported magnitude.
+#[test]
+fn v3_boundary_overflow_words_are_ignored() {
+    // Given the i64 minimum, a magnitude above i64::MAX and a positive overflow.
+    let high_f = text.pad_start("", test_high_len, "f")
+    let one_word = text.pad_start(text.format_hex(1, test_low_len), test_word_len, "0")
+    let negative_one = high_f + "ffffffffffffffff"
+    let minimum_word = high_f + "8000000000000000"
+    let negative_overflow = high_f + "7fffffffffffffff"
+    let positive_overflow = text.pad_start("", test_high_len, "0") + "8000000000000000"
+    let minimum_data = support.support_v3_payload_words(minimum_word, one_word)
+    let negative_data = support.support_v3_payload_words(negative_overflow, one_word)
+    let positive_data = support.support_v3_payload_words(positive_overflow, negative_one)
+    let minimum_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, minimum_data, 100, 0, 0, "0x1")
+    let negative_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, negative_data, 101, 0, 0, "0x2")
+    let positive_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, positive_data, 102, 0, 0, "0x3")
+    // When all three are decoded.
+    let minimum_candle = candles.Candle.for_day("2025-01-01", [minimum_log], config.AppConfig.support_config())
+    let negative_candle = candles.Candle.for_day("2025-01-01", [negative_log], config.AppConfig.support_config())
+    let positive_candle = candles.Candle.for_day("2025-01-01", [positive_log], config.AppConfig.support_config())
+    // Then all are rejected.
+    assert(minimum_candle is null)
+    assert(negative_candle is null)
+    assert(positive_candle is null)
+}
+
+/// Rejects v3 words whose upper bits are not sign-extended.
+#[test]
+fn v3_non_sign_extended_words_are_ignored() {
+    // Given positive and negative words with a mismatched upper 192 bits.
+    let high_zero = text.pad_start("", test_high_len, "0")
+    let high_f = text.pad_start("", test_high_len, "f")
+    let one_word = text.pad_start(text.format_hex(1, test_low_len), test_word_len, "0")
+    let negative_one = high_f + "ffffffffffffffff"
+    let positive_high = "1" + text.pad_start("", test_high_len - 1, "0") + text.format_hex(1, test_low_len)
+    let negative_high = "e" + text.pad_start("", test_high_len - 1, "f") + "ffffffffffffffff"
+    let positive_data = support.support_v3_payload_words(positive_high, negative_one)
+    let negative_data = support.support_v3_payload_words(negative_high, one_word)
+    let positive_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, positive_data, 100, 0, 0, "0x1")
+    let negative_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, negative_data, 101, 0, 0, "0x2")
+    // When both are decoded.
+    let positive_candle = candles.Candle.for_day("2025-01-01", [positive_log], config.AppConfig.support_config())
+    let negative_candle = candles.Candle.for_day("2025-01-01", [negative_log], config.AppConfig.support_config())
+    // Then both are rejected.
+    assert(positive_candle is null)
+    assert(negative_candle is null)
+}
+
+/// Rejects v3 payloads with the wrong number of words.
+#[test]
+fn v3_wrong_lengths_are_ignored() {
+    // Given one short and one long v3 payload.
+    let valid = support.support_v3_payload(-2, 3)
+    let too_short = valid.take(length(valid) - test_word_len)
+    let too_long = valid + "0"
+    let short_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, too_short, 100, 0, 0, "0x1")
+    let long_log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, too_long, 101, 0, 0, "0x2")
+    // When both are decoded.
+    let short_candle = candles.Candle.for_day("2025-01-01", [short_log], config.AppConfig.support_config())
+    let long_candle = candles.Candle.for_day("2025-01-01", [long_log], config.AppConfig.support_config())
+    // Then both are ignored.
+    assert(short_candle is null)
+    assert(long_candle is null)
+}
+
+/// Ignores logs from unknown pools, unknown topics and unsupported protocols.
+#[test]
+fn unknown_contract_topic_and_protocol_are_ignored() {
+    // Given valid swap data at three non-qualifying log positions.
+    let data = support.support_v2_payload(1, 0, 0, 2)
+    let unknown_pool = uniswap.Log.support_log_at("0x0000000000000000000000000000000000009999", support.support_v2_topic, data, 100, 0, 0, "0x1")
+    let unknown_topic = uniswap.Log.support_log_at(support.support_v2_pool, "0xdeadbeef", data, 101, 0, 0, "0x2")
+    let unknown_protocol = uniswap.Log.support_log_at(support.support_unknown_protocol_pool, support.support_v2_topic, data, 102, 0, 0, "0x3")
+    // When each is decoded.
+    let pool_candle = candles.Candle.for_day("2025-01-01", [unknown_pool], config.AppConfig.support_config())
+    let topic_candle = candles.Candle.for_day("2025-01-01", [unknown_topic], config.AppConfig.support_config())
+    let protocol_candle = candles.Candle.for_day("2025-01-01", [unknown_protocol], config.AppConfig.support_config())
+    // Then all are ignored.
+    assert(pool_candle is null)
+    assert(topic_candle is null)
+    assert(protocol_candle is null)
+}
+
+/// Ignores logs whose topic list is empty.
+#[test]
+fn empty_topic_list_is_ignored() {
+    // Given a log with no topics.
+    let log = uniswap.Log {
+        address: support.support_v2_pool,
+        topics: [],
+        data: support.support_v2_payload(1, 0, 0, 2),
+        transaction_index: 0,
+        log_index: 0,
+        transaction_hash: "0x1",
+        block_number: 100,
+        date: "2025-01-01",
+    }
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())
+    // Then it is ignored.
+    assert(candle is null)
+}
+
+/// Ignores pools that do not contain exactly one WBTC side.
+#[test]
+fn pools_without_one_wbtc_side_are_ignored() {
+    // Given valid v2 data at a no-WBTC pool and a double-WBTC pool.
+    let data = support.support_v2_payload(1, 0, 0, 2)
+    let no_wbtc = uniswap.Log.support_log_at(support.support_no_wbtc_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    let double_wbtc = uniswap.Log.support_log_at(support.support_double_wbtc_pool, support.support_v2_topic, data, 101, 0, 0, "0x2")
+    // When both are decoded.
+    let no_wbtc_candle = candles.Candle.for_day("2025-01-01", [no_wbtc], config.AppConfig.support_config())
+    let double_wbtc_candle = candles.Candle.for_day("2025-01-01", [double_wbtc], config.AppConfig.support_config())
+    // Then both are ignored.
+    assert(no_wbtc_candle is null)
+    assert(double_wbtc_candle is null)
+}
+
+/// Ignores all trades when the configuration has no WBTC token.
+#[test]
+fn a_configuration_without_wbtc_ignores_trades() {
+    // Given a normal v2 log and a configuration without WBTC.
+    let data = support.support_v2_payload(1, 0, 0, 2)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config_without_wbtc())
+    // Then no trade is normalized.
+    assert(candle is null)
+}
+
+/// Ignores all trades when the WBTC token has zero decimals.
+#[test]
+fn zero_wbtc_decimals_ignores_trades() {
+    // Given a normal v2 log and a configuration with zero WBTC decimals.
+    let data = support.support_v2_payload(1, 0, 0, 2)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config_with_zero_wbtc_decimals())
+    // Then no trade is normalized.
+    assert(candle is null)
+}
+
+/// Ignores trades whose quote token has no configured decimals.
+#[test]
+fn unknown_quote_decimals_ignores_trades() {
+    // Given valid data at a pool whose quote token is not configured.
+    let data = support.support_v2_payload(1, 0, 0, 2)
+    let log = uniswap.Log.support_log_at(support.support_unknown_quote_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())
+    // Then no trade is normalized.
+    assert(candle is null)
+}
+
+/// Accepts case-varied pool addresses, topics and hexadecimal data.
+#[test]
+fn address_topic_and_data_case_are_matched() {
+    // Given a valid v2 log in uppercase hexadecimal.
+    let data = support.support_v2_payload(100000000, 0, 0, 100000000000).uppercase()
+    let address = support.support_v2_pool.uppercase()
+    let topic = support.support_v2_topic.uppercase()
+    let log = uniswap.Log.support_log_at(address, topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the trade is still recognized.
+    assert(candle.open == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+}
+
+/// Recognizes a valid v3 swap with opposite-signed amounts.
+#[test]
+fn v3_opposite_signs_produce_a_candle() {
+    // Given a v3 payload with a negative WBTC side and a positive quote side.
+    let data = support.support_v3_payload(-100000000, 100000000000)
+    let log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the magnitudes are normalized correctly.
+    assert(candle.open == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.volume_usd == 100000.0)
+}
+
+/// Recognizes a valid v2 swap when WBTC is token1.
+#[test]
+fn reversed_pool_produces_a_candle() {
+    // Given a v2 swap with WBTC as token1.
+    let data = support.support_v2_payload(0, 100000000, 100000000000, 0)
+    let log = uniswap.Log.support_log_at(support.support_reversed_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When it is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the WBTC and quote sides are mapped by token address.
+    assert(candle.open == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.volume_usd == 100000.0)
+}

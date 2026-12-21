@@ -2,7 +2,19 @@
 
 let candles = @import("../src/candles.drocer")
 let config = @import("../src/config.drocer")
+let support = @import("./support.drocer")
 let uniswap = @import("../src/uniswap.drocer")
+
+/// One WBTC in raw 8-decimal units.
+let test_one_wbtc = 100000000
+/// One hundred thousand USDC in raw 6-decimal units.
+let test_100k_usd = 100000000000
+/// One hundred ten thousand USDC in raw 6-decimal units.
+let test_110k_usd = 110000000000
+/// Ninety thousand USDC in raw 6-decimal units.
+let test_90k_usd = 90000000000
+/// A shared block number for same-block ordering tests.
+let test_same_block = 500
 
 let wbtc = "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599"
 let usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
@@ -66,6 +78,9 @@ extend uniswap.Log {
 /// Aggregates mixed v2 and v3 swaps into one candle.
 #[test]
 fn aggregates_v2_and_v3_swaps() {
+    // Given mixed v2 and v3 swaps plus non-qualifying logs.
+    // When the day is decoded.
+    // Then all qualifying swaps aggregate into one candle.
     let logs = [
         uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
         uniswap.Log.test_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
@@ -94,6 +109,9 @@ fn aggregates_v2_and_v3_swaps() {
 /// Decodes v2 in/out amounts and their WBTC/quote direction.
 #[test]
 fn aggregates_v2_swaps() {
+    // Given two v2 swaps.
+    // When the day is decoded.
+    // Then prices, volumes and count are aggregated.
     let logs = [
         uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
         uniswap.Log.test_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
@@ -112,6 +130,9 @@ fn aggregates_v2_swaps() {
 /// Decodes signed v3 amounts and their WBTC/quote direction.
 #[test]
 fn aggregates_v3_swaps() {
+    // Given one signed v3 swap.
+    // When the day is decoded.
+    // Then the magnitudes are normalized to the WBTC/quote pair.
     let logs = [
         uniswap.Log.test_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
     ]
@@ -129,6 +150,9 @@ fn aggregates_v3_swaps() {
 /// Builds and checks the synthetic log fixtures used by the decoder tests.
 #[test]
 fn builds_test_inputs() {
+    // Given the test fixture builders.
+    // When a configuration and log are constructed.
+    // Then the expected fixture fields are populated.
     let cfg = config.AppConfig.uniswap_test_config()
     let log = uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111")
     assert(cfg.symbol == "WBTC/USD")
@@ -141,9 +165,140 @@ fn builds_test_inputs() {
 /// Returns null when no log qualifies as a swap.
 #[test]
 fn returns_no_candle_without_qualifying_swaps() {
+    // Given a log from an unconfigured address.
+    // When the day is decoded.
+    // Then no candle is produced.
     let logs = [
         uniswap.Log.test_log("0xdead", v2_topic, v2_data_1, 100, "0x1111"),
     ]
     let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.uniswap_test_config())
     assert(candle is null)
+}
+
+/// Aggregates a token1-in v2 swap into the same WBTC/quote candle.
+#[test]
+fn token1_in_v2_swap_produces_a_candle() {
+    // Given a v2 swap that sends USDC in and WBTC out.
+    let data = support.support_v2_payload(0, test_100k_usd, test_one_wbtc, 0)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the WBTC/quote orientation is preserved.
+    assert(candle.open == 100000.0)
+    assert(candle.close == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.volume_usd == 100000.0)
+    assert(candle.trade_count == 1)
+}
+
+/// Preserves open and close when logs arrive out of chain order.
+#[test]
+fn out_of_order_logs_preserve_open_and_close() {
+    // Given three trades at increasing chain positions.
+    let early = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), 100, 0, 0, "0x1")
+    let middle = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_110k_usd), 200, 0, 0, "0x2")
+    let late = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_90k_usd), 300, 0, 0, "0x3")
+    // When they are applied in reverse and then middle order.
+    let logs = [late, early, middle]
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.support_config())!!
+    // Then open and close follow chain order and extremes follow price.
+    assert(candle.open == 100000.0)
+    assert(candle.close == 90000.0)
+    assert(candle.high == 110000.0)
+    assert(candle.low == 90000.0)
+    assert(candle.trade_count == 3)
+    assert(candle.volume_wbtc == 3.0)
+    assert(candle.volume_usd == 300000.0)
+    assert(candle.vwap == 100000.0)
+    assert(candle.first_trade_ref == "block:100 tx:0x1 log:0")
+    assert(candle.last_trade_ref == "block:300 tx:0x3 log:0")
+}
+
+/// Orders same-block trades by transaction index and then log index.
+#[test]
+fn same_block_order_uses_transaction_and_log_indices() {
+    // Given three trades in one block with different positions.
+    let early = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_90k_usd), test_same_block, 0, 5, "0x1")
+    let middle = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), test_same_block, 1, 0, "0x2")
+    let late = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_110k_usd), test_same_block, 1, 9, "0x3")
+    // When they are applied in reverse chain order.
+    let logs = [late, early, middle]
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.support_config())!!
+    // Then the earliest and latest positions determine open and close.
+    assert(candle.open == 90000.0)
+    assert(candle.close == 110000.0)
+    assert(candle.first_trade_ref == "block:500 tx:0x1 log:5")
+    assert(candle.last_trade_ref == "block:500 tx:0x3 log:9")
+}
+
+/// Counts repeated logs because the accumulator does not deduplicate.
+#[test]
+fn duplicate_logs_are_counted_twice() {
+    // Given one log applied twice.
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), 100, 0, 0, "0x1")
+    let logs = [log, log]
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.support_config())!!
+    // Then both occurrences contribute.
+    assert(candle.trade_count == 2)
+    assert(candle.volume_wbtc == 2.0)
+    assert(candle.volume_usd == 200000.0)
+    assert(candle.open == 100000.0)
+    assert(candle.close == 100000.0)
+    assert(candle.first_trade_ref == candle.last_trade_ref)
+}
+
+/// Leaves the accumulator unchanged when non-qualifying logs are mixed in.
+#[test]
+fn non_qualifying_logs_do_not_change_the_result() {
+    // Given one valid swap and two logs that do not qualify.
+    let valid = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), 100, 0, 0, "0x1")
+    let unknown_pool = uniswap.Log.support_log_at("0x0000000000000000000000000000000000009999", support.support_v2_topic, support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), 101, 0, 0, "0x2")
+    let unknown_topic = uniswap.Log.support_log_at(support.support_v2_pool, "0xdeadbeef", support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd), 102, 0, 0, "0x3")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [valid, unknown_pool, unknown_topic], config.AppConfig.support_config())!!
+    // Then only the valid log contributes.
+    assert(candle.trade_count == 1)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.first_trade_ref == "block:100 tx:0x1 log:0")
+}
+
+/// Assigns the requested day rather than the log's source date string.
+#[test]
+fn aggregation_uses_the_requested_day() {
+    // Given a log whose stored date is not the requested candle day.
+    let data = support.support_v2_payload(test_one_wbtc, 0, 0, test_100k_usd)
+    let log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, data, 100, 0, 0, "0x1")
+    // When the day is assigned as 2024-06-01.
+    let candle = candles.Candle.for_day("2024-06-01", [log], config.AppConfig.support_config())!!
+    // Then the candle and provenance use the requested day.
+    let expected_day: date = "2024-06-01"
+    assert(candle.date == expected_day)
+    assert(candle.source_partition == "v1.0/eth/logs/date=2024-06-01")
+}
+
+/// Returns null when no logs are supplied.
+#[test]
+fn empty_log_list_returns_no_candle() {
+    // Given no logs for the day.
+    let logs: [uniswap.Log] = []
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.support_config())
+    // Then no candle is produced.
+    assert(candle is null)
+}
+
+/// Accepts the opposite v3 sign orientation.
+#[test]
+fn v3_positive_token0_negative_token1_produces_a_candle() {
+    // Given a v3 payload with positive token0 and negative token1 amounts.
+    let data = support.support_v3_payload(test_one_wbtc, -test_100k_usd)
+    let log = uniswap.Log.support_log_at(support.support_v3_pool, support.support_v3_topic, data, 100, 0, 0, "0x1")
+    // When the day is decoded.
+    let candle = candles.Candle.for_day("2025-01-01", [log], config.AppConfig.support_config())!!
+    // Then the magnitudes are normalized correctly.
+    assert(candle.open == 100000.0)
+    assert(candle.close == 100000.0)
+    assert(candle.volume_wbtc == 1.0)
+    assert(candle.volume_usd == 100000.0)
 }

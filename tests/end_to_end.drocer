@@ -1,0 +1,108 @@
+//! End-to-end tests across swap decoding, candle storage and JSON export.
+
+let candles = @import("../src/candles.drocer")
+let config = @import("../src/config.drocer")
+let export = @import("../src/export.drocer")
+let support = @import("./support.drocer")
+let uniswap = @import("../src/uniswap.drocer")
+
+/// One WBTC in raw 8-decimal units.
+let e2e_one_wbtc = 100000000
+/// One hundred thousand USDC in raw 6-decimal units.
+let e2e_100k_usd = 100000000000
+/// One hundred five thousand USDC in raw 6-decimal units.
+let e2e_105k_usd = 105000000000
+
+#[derive(Json)]
+let CandleView = record {
+    date: string,
+    open: decimal,
+    high: decimal,
+    low: decimal,
+    close: decimal,
+    volume_wbtc: decimal,
+    volume_usd: decimal,
+    vwap: decimal,
+    trade_count: i64,
+}
+
+#[derive(Json)]
+let ExportView = record {
+    symbol: string,
+    gaps: [string],
+    candles: [CandleView],
+}
+
+/// Decodes and stores a day from two swaps and exports it.
+#[test]
+#[read]
+#[write]
+#[clock]
+fn swaps_flow_through_storage_and_export() {
+    // Given two v2 swaps for one day.
+    let cfg = config.AppConfig.support_config()
+    let first = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_100k_usd), 100, 0, 0, "0x1")
+    let second = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_105k_usd), 101, 0, 0, "0x2")
+    // When the day is computed, stored and exported.
+    let candle = candles.Candle.for_day("2025-01-01", [first, second], cfg)!!
+    let _ = candle.upsert()
+    let document = export.export_document(null, null, cfg)
+    // Then one row with both trades is present in the JSON view.
+    let parsed = json.decode(document, ExportView)
+    assert(length(parsed.candles) == 1)
+    assert(length(parsed.gaps) == 0)
+    assert(parsed.candles[0].date == "2025-01-01")
+    assert(parsed.candles[0].open == 100000.0)
+    assert(parsed.candles[0].high == 105000.0)
+    assert(parsed.candles[0].low == 100000.0)
+    assert(parsed.candles[0].close == 105000.0)
+    assert(parsed.candles[0].trade_count == 2)
+    assert(parsed.candles[0].volume_wbtc == 2.0)
+    assert(parsed.candles[0].volume_usd == 205000.0)
+    assert(parsed.symbol == "WBTC/USD")
+}
+
+/// Replaces a stored day when the same date is recomputed.
+#[test]
+#[read]
+#[write]
+#[clock]
+fn recomputation_replaces_the_stored_candle() {
+    // Given a stored candle from one trade.
+    let cfg = config.AppConfig.support_config()
+    let first = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_100k_usd), 100, 0, 0, "0x1")
+    let initial = candles.Candle.for_day("2025-01-01", [first], cfg)!!
+    let _ = initial.upsert()
+    // When the date is recomputed from a different trade and exported.
+    let second = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_105k_usd), 101, 0, 0, "0x2")
+    let _ = candles.Candle.for_day("2025-01-01", [second], cfg)!!.upsert()
+    let parsed = json.decode(export.export_document(null, null, cfg), ExportView)
+    // Then the single row holds the replacement and its trade count.
+    assert(length(parsed.candles) == 1)
+    assert(parsed.candles[0].open == 105000.0)
+    assert(parsed.candles[0].close == 105000.0)
+    assert(parsed.candles[0].trade_count == 1)
+    assert(length(parsed.gaps) == 0)
+}
+
+/// Reports a gap between two computed and stored days.
+#[test]
+#[read]
+#[write]
+#[clock]
+fn stored_days_export_the_intervening_gap() {
+    // Given candles computed for the first and third of a month.
+    let cfg = config.AppConfig.support_config()
+    let first_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_100k_usd), 100, 0, 0, "0x1")
+    let third_log = uniswap.Log.support_log_at(support.support_v2_pool, support.support_v2_topic, support.support_v2_payload(e2e_one_wbtc, 0, 0, e2e_105k_usd), 101, 0, 0, "0x2")
+    // When both are stored.
+    let _ = candles.Candle.for_day("2025-01-01", [first_log], cfg)!!.upsert()
+    let _ = candles.Candle.for_day("2025-01-03", [third_log], cfg)!!.upsert()
+    // Then the export lists both rows and the missing second.
+    let parsed = json.decode(export.export_document(null, null, cfg), ExportView)
+    assert(length(parsed.candles) == 2)
+    assert(parsed.candles[0].date == "2025-01-01")
+    assert(parsed.candles[1].date == "2025-01-03")
+    assert(length(parsed.gaps) == 1)
+    assert(parsed.gaps[0] == "2025-01-02")
+}

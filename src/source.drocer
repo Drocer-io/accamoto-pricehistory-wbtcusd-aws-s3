@@ -35,7 +35,7 @@ let std_text = @import("std/text")
 /// element can be null. Rows with a missing required field are skipped by
 /// `to_log`; rows are never coerced to empty strings or zeroes.
 #[derive(Parquet)]
-let LogRow = record {
+pub let LogRow = record {
     /// Emitting contract address, or null in the source.
     pub address: ?string,
     /// Nullable list of nullable topic strings, or null.
@@ -134,7 +134,7 @@ extend LogRow {
     /// non-null. Rows with a missing value are skipped, as are rows from addresses that are not
     /// configured pools. The returned `topics` list is a non-optional list of non-optional strings;
     /// `date` is preserved as the source string.
-    fn to_log(self, cfg: config.AppConfig): ?uniswap.Log {
+    pub fn to_log(self, cfg: config.AppConfig): ?uniswap.Log {
         if (self.address is null) { return null }
         if (self.topics is null) { return null }
         if (self.data is null) { return null }

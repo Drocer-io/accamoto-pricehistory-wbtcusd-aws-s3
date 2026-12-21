@@ -1,0 +1,296 @@
+//! Unit-level tests for projecting a Parquet row into the decoder log shape.
+
+let config = @import("../src/config.drocer")
+let source = @import("../src/source.drocer")
+
+/// Minimal configuration used by the source-row tests.
+let source_test_config = config.AppConfig {
+    symbol: "WBTC/USD",
+    interval: "1d",
+    candle_timezone: "UTC",
+    source: config.Source {
+        bucket: "aws-public-blockchain",
+        prefix: "v1.0/eth",
+        version: "v1.0",
+        region: "us-east-2",
+        tables: ["logs"],
+        anonymous: true,
+    },
+    tokens: [
+        config.Token { symbol: "WBTC", address: "0xwbtc", decimals: 8 },
+        config.Token { symbol: "USDC", address: "0xusdc", decimals: 6 },
+    ],
+    pools: [
+        config.Pool {
+            address: "0xdead",
+            protocol: "uniswap_v2",
+            fee: 0,
+            token0: "0xwbtc",
+            token1: "0xusdc",
+        },
+    ],
+    schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
+    correction_window_days: 7,
+    backfill_start_date: "2020-05-01",
+    algorithm_version: "1",
+    json_precision: 8,
+}
+
+/// Complete projected row used by the source-row tests.
+let complete_row = source.LogRow {
+    address: "0xdead",
+    topics: ["0xddf252ad", "0x01", "0x02"],
+    data: "0xdeadbeef",
+    transaction_index: 2,
+    log_index: 3,
+    transaction_hash: "0xhash",
+    block_number: 100,
+    date: "2024-01-02",
+}
+
+/// Checks that a complete pool row preserves all projected fields.
+#[test]
+fn log_row_converts_every_projected_field() {
+    // Given a complete row from a configured pool.
+    let row = complete_row
+    // When it is converted into the decoder's log shape.
+    let log = row.to_log(source_test_config)!!
+    // Then every projected field is preserved.
+    assert(log.address == "0xdead")
+    assert(length(log.topics) == 3)
+    assert(log.topics[0] == "0xddf252ad")
+    assert(log.topics[1] == "0x01")
+    assert(log.topics[2] == "0x02")
+    assert(log.data == "0xdeadbeef")
+    assert(log.transaction_index == 2)
+    assert(log.log_index == 3)
+    assert(log.transaction_hash == "0xhash")
+    assert(log.block_number == 100)
+    assert(log.date == "2024-01-02")
+}
+
+/// Checks that address, topics, data and transaction index are mandatory.
+#[test]
+fn log_row_requires_address_topics_data_and_transaction_index() {
+    // Given the complete fixture row.
+    let base = complete_row
+    // When each of these source fields is null.
+    let missing_address = source.LogRow {
+        address: null,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    let missing_topics = source.LogRow {
+        address: base.address,
+        topics: null,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    let missing_data = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: null,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    let missing_transaction_index = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: null,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    // Then each row is skipped.
+    assert(missing_address.to_log(source_test_config) is null)
+    assert(missing_topics.to_log(source_test_config) is null)
+    assert(missing_data.to_log(source_test_config) is null)
+    assert(missing_transaction_index.to_log(source_test_config) is null)
+}
+
+/// Checks that log index, transaction hash, block number and date are mandatory.
+#[test]
+fn log_row_requires_log_index_hash_block_and_date() {
+    // Given the complete fixture row.
+    let base = complete_row
+    // When each of these source fields is null.
+    let missing_log_index = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: null,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    let missing_transaction_hash = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: null,
+        block_number: base.block_number,
+        date: base.date,
+    }
+    let missing_block_number = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: null,
+        date: base.date,
+    }
+    let missing_date = source.LogRow {
+        address: base.address,
+        topics: base.topics,
+        data: base.data,
+        transaction_index: base.transaction_index,
+        log_index: base.log_index,
+        transaction_hash: base.transaction_hash,
+        block_number: base.block_number,
+        date: null,
+    }
+    // Then each row is skipped.
+    assert(missing_log_index.to_log(source_test_config) is null)
+    assert(missing_transaction_hash.to_log(source_test_config) is null)
+    assert(missing_block_number.to_log(source_test_config) is null)
+    assert(missing_date.to_log(source_test_config) is null)
+}
+
+/// Checks that a null element in the nullable topic list rejects the row.
+#[test]
+fn log_row_rejects_a_null_topic_element() {
+    // Given a row whose second topic element is null.
+    let row = source.LogRow {
+        address: "0xdead",
+        topics: ["0xddf252ad", null],
+        data: "0xdeadbeef",
+        transaction_index: 2,
+        log_index: 3,
+        transaction_hash: "0xhash",
+        block_number: 100,
+        date: "2024-01-02",
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)
+    // Then it is skipped rather than coerced.
+    assert(log is null)
+}
+
+/// Checks that an empty topic list is passed through for the decoder to ignore.
+#[test]
+fn log_row_accepts_an_empty_topic_list() {
+    // Given a row with a non-null but empty topic list.
+    let row = source.LogRow {
+        address: "0xdead",
+        topics: [],
+        data: "0xdeadbeef",
+        transaction_index: 2,
+        log_index: 3,
+        transaction_hash: "0xhash",
+        block_number: 100,
+        date: "2024-01-02",
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)!!
+    // Then the shape is preserved with zero topics.
+    assert(length(log.topics) == 0)
+}
+
+/// Checks that rows from unconfigured addresses are skipped.
+#[test]
+fn log_row_rejects_an_unconfigured_pool() {
+    // Given a complete row from an address not in the configuration.
+    let row = source.LogRow {
+        address: "0xbeef",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)
+    // Then it is skipped.
+    assert(log is null)
+}
+
+/// Checks that pool address matching is case-insensitive while preserving the row text.
+#[test]
+fn log_row_matches_pool_address_case_insensitively() {
+    // Given a row whose address uses uppercase hexadecimal.
+    let row = source.LogRow {
+        address: "0xDEAD",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)!!
+    // Then the original text is preserved.
+    assert(log.address == "0xDEAD")
+}
+
+/// Checks that an empty address is not treated as a configured pool.
+#[test]
+fn log_row_rejects_an_empty_address() {
+    // Given a row with an empty address.
+    let row = source.LogRow {
+        address: "",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)
+    // Then it is skipped.
+    assert(log is null)
+}
+
+/// Checks that an address with surrounding whitespace is not matched.
+#[test]
+fn log_row_rejects_an_address_with_whitespace() {
+    // Given a configured address padded with whitespace.
+    let row = source.LogRow {
+        address: " 0xdead ",
+        topics: complete_row.topics,
+        data: complete_row.data,
+        transaction_index: complete_row.transaction_index,
+        log_index: complete_row.log_index,
+        transaction_hash: complete_row.transaction_hash,
+        block_number: complete_row.block_number,
+        date: complete_row.date,
+    }
+    // When it is converted.
+    let log = row.to_log(source_test_config)
+    // Then it is not matched.
+    assert(log is null)
+}
