@@ -68,3 +68,22 @@ mdboard upstream status
 Documentation: https://mdboard.io/guide/ · Runbook guide: https://mdboard.io/guide/runbook ·
 Repository: https://github.com/mdboard-io/mdboard
 <!-- mdboard:agent-guidance:end -->
+
+## Drocer project guidance
+
+- Use the 21 December 2026 Drocer build; check features with `drocer info capabilities --json`.
+- The project runs under `[quality] profile = "strict"`. Keep `drocer check --strict` and
+  `drocer lint --profile strict` clean for every `src`, `tests` and `seeds` file.
+- Documentation standard: a short one-paragraph summary before the first section heading; use
+  `# Notes`, `# Fields`, `# Errors`, `# Effects` and `# Examples` for the rest. Tests and seeds
+  carry module and declaration docs.
+- Prefer extension methods and static constructors for project and stdlib operations; a namespace
+  helper needs a substantive `#[allow(W7911, reason = "…")]`. Extension-registering imports
+  (`std/time`, `std/text`, `std/math`, `std/fs`, `std/parquet`) stay even when their alias is not
+  referenced.
+- Named stdlib errors use the error-first union form (`files.FsError ! T`, `pq.ParquetError ! T`);
+  raw grant/authority and confinement diagnostics remain separate.
+- Read project `run` entries from the current directory with `--grant fs`; writes still need an
+  explicit relative target and `DROCER_FS_WRITE_ROOTS`. Read-only inspection can run while a named
+  job holds the writer lock.
+- Reference: `drocer runbook`, `docs/book/src/agents-guide.md`, `docs/book/src/ch17-script-modules.md`.

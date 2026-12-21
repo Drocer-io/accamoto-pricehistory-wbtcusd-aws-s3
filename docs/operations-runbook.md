@@ -2,9 +2,9 @@
 
 This runbook covers the single always-on host deployment of batch `#0002`: setup, the initial
 backfill, the daily update, the systemd timer, failure handling, the table-namespace migration and
-the export. Commands run from the repository root. The Drocer binary must include the 19 December
-2026 `std/fs`, `std/parquet`, progress and command-name changes; check with
-`drocer info capabilities --json`, not the version banner.
+the export. Commands run from the repository root. The Drocer binary must be the 21 December 2026
+build with the #4410–#4422 changes; check with `drocer info capabilities --json`, not the version
+banner.
 
 ## Prerequisites
 
@@ -18,9 +18,9 @@ the export. Commands run from the repository root. The Drocer binary must includ
   ```
 
 - `DROCER_DATA` pointing at that directory.
-- `DROCER_FS_READ_ROOTS` containing the checkout (the nested `config.json` is read through the
-  filesystem host).
-- `DROCER_FS_WRITE_ROOTS` containing the checkout if `export-wbtc-ohlc --out` is used.
+- The systemd `WorkingDirectory` is the project checkout. Project runs default the read root to that
+  canonical current directory; set `DROCER_FS_READ_ROOTS` only when extra roots are needed.
+- `DROCER_FS_WRITE_ROOTS` containing the checkout only if `export-wbtc-ohlc --out` is used.
 - Network access to the public `aws-public-blockchain` S3 bucket in `us-east-2`. No credentials are
   used or required.
 - A secret `WBTCO_ALERT_WEBHOOK` in `/etc/wbtc-ohlc.env` if webhook alerts are wanted.
@@ -32,7 +32,6 @@ adjust all paths to the host.
 
 ```sh
 export DROCER_DATA=/var/lib/wbtc-ohlc
-export DROCER_FS_READ_ROOTS="$PWD"
 drocer check --strict src/config.drocer
 drocer check --strict src/uniswap.drocer
 drocer check --strict src/candles.drocer
@@ -135,12 +134,14 @@ drocer show run daily_update --data "$DROCER_DATA"
 
 - **Source unavailable / missing object / Parquet or S3 IO error.** The day is not completed. The
   daily job logs and counts the failure; the backfill stops. Rerun later. Check the S3 date prefix and
-  the `journalctl` output. The object-store host errors are `E7302`; Parquet errors are `E7101`.
+  the `journalctl` output. Object-store failures are `FsError` with the original `E7302` in
+  `original_code`; Parquet failures are `ParquetError` with the original `E7101`.
 - **A date with no qualifying swaps.** It gets no candle row. That is normal for early dates and for
   days with no WBTC/stablecoin v2/v3 swap; the exporter reports the date in `gaps` only if it lies
   between two selected candles.
 - **A failed export.** `--out` uses an atomic replacement; a failure leaves the previous destination
-  in place. Without `--grant fs` or a read/write root the command returns `E1201`/`E7101`.
+  in place. A missing `fs` grant is `E1201`; a refused or confined write is raw `E7101` with the
+  `fs.*` operation, target and cause in its message.
 - **A failed job after a checkpoint.** Resume by re-running; `--restart` is the only way to clear the
   job cursor and start the backfill over.
 - **A namespace warning W8610.** The store contains an old root-module phantom table. Follow the
@@ -173,20 +174,19 @@ the archive:
 drocer backup --to "$DROCER_DATA/backups/pre-namespace"
 tar -czf "$DROCER_DATA/backups/pre-namespace.tar.gz" -C "$DROCER_DATA/backups" pre-namespace
 drocer apply migration --data "$DROCER_DATA" --backup "$DROCER_DATA/backups/pre-namespace.tar.gz"
-drocer list table --data "$DROCER_DATA"
+drocer list tables --data "$DROCER_DATA"
 ```
 
 A merge into an existing target skips identical overlapping rows and refuses differing duplicate
-keys before changing anything. Apply is idempotent. Verify the table name with `drocer list table`.
+keys before changing anything. Apply is idempotent. Verify the table name with `drocer list tables`.
 
 ## JSON export
 
 ```sh
-export DROCER_FS_READ_ROOTS="$PWD"
 drocer --profile prod run export-wbtc-ohlc --grant fs
 drocer --profile prod run export-wbtc-ohlc --grant fs --from 2025-01-01 --to 2025-01-31
 # --out is a relative target; the directory containing it must be a write root.
-DROCER_FS_READ_ROOTS="$PWD" DROCER_FS_WRITE_ROOTS="$PWD" \
+DROCER_FS_WRITE_ROOTS="$PWD" \
   drocer --profile prod run export-wbtc-ohlc --grant fs --out export.json
 ```
 
@@ -202,7 +202,11 @@ imports, row and batch types are typed, and both job forms see module imports an
 `progress`. The project now uses `std/parquet` in `src/source.drocer`; the earlier local wrapper has
 been removed. Named time zones are not in Drocer; systemd owns Europe/Berlin.
 
-The first-slice reader still has no filters or predicate pushdown. The Drocer 0.10.0 S3
-range-window fix is accepted: the direct seven-day daily run for 2020-07-01 completed and matched
-the local golden sample. The earlier daily E7101 was the unset `DROCER_FS_READ_ROOTS`. Use relative
-filesystem targets under configured roots (the 0.10.0 error names the refusal).
+The first-slice reader still has no filters or predicate pushdown. The S3 range-window fix is
+accepted: the direct seven-day daily run for 2020-07-01 completed and matched the local golden
+sample. Named jobs now stream stderr live, so the backfill and daily progress and their ETA are
+visible in the journal; read-only inspection (`list tables`, `show table`, `plan namespaces`) can
+run while a writer holds the data directory. Writes still need the writer stopped. Project runs
+default the read root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` wins
+and is not extended. Use relative filesystem targets and an explicit `DROCER_FS_WRITE_ROOTS` for
+writes.

@@ -4,3 +4,8 @@
 
 - [Agent notes](AGENTS.md): the layout and the commands.
 - The rules for this binary: `drocer runbook` (also Appendix F of the Drocer book).
+
+- This project uses the 21 December 2026 Drocer build (named stdlib errors, object-oriented
+  standard library, live job progress, read-only access, default project read root).
+- The strict project quality profile applies to `src`, `tests` and `seeds`: short summary docs with
+  headings, documented tests/seeds, reasoned `W7911` allowances and clean `drocer lint`.

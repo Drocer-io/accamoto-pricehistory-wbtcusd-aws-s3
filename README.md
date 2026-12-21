@@ -9,12 +9,14 @@ under standing order SO-0001; see [docs/feature-requests](docs/feature-requests/
 
 ## Status
 
-- Roadmap batch `#0002` is in `doing`; tasks `#0002-01` through `#0002-06` are done and `#0002-07`
-  (this documentation and the real-date sample) is in progress.
+- Roadmap batch `#0002` is in `handover`; tasks `#0002-01` through `#0002-07` are done.
+- The 21 December 2026 Drocer migration (#4410–#4422) is in progress: the named-error, object-style
+  stdlib, strict-documentation and CLI changes are adopted; the new build's
+  `date.add_days`/`decimal.power_of_ten` regression is feature request 0013.
 - The exporter, the Uniswap v2/v3 decoders, the S3/Parquet ingestion, the historical backfill job and
   the 02:00 Europe/Berlin daily job are implemented.
-- Feature requests 0001–0007 are resolved in the Drocer 0.9.0 build (0007 via #4407); the project uses
-  `std/parquet` and direct job imports/`try`/`progress`.
+- Feature requests 0001–0012 are resolved. Request 0013 is open and blocks the full target test
+  suite on the current build.
 
 ## What it does
 
@@ -50,21 +52,23 @@ migrations/         schema/namespace migrations when needed
 
 ## Setup
 
-Requirements: a Drocer binary with `std/parquet`, `std/fs` members, progress metadata and
-command-name resolution (the 19 December 2026 build was used). The version banner may still read
-`0.7.0.preview (build 20261128-0)`; feature detection should use `drocer info capabilities --json`.
+Requirements: the 21 December 2026 Drocer build with the #4410–#4422 changes (named stdlib errors,
+the object-oriented standard library, live job progress, read-only access and the default project
+read root). The version banner may still read `0.10.0.preview`; feature detection should use
+`drocer info capabilities --json`.
 
 ```sh
 # from the repository root
 drocer test
 drocer apply seed export_candles                 # optional development data
-DROCER_FS_READ_ROOTS="$PWD" drocer run export-wbtc-ohlc --grant fs
+drocer run export-wbtc-ohlc --grant fs
 ```
 
-The configuration file is read through the filesystem host, so commands and jobs that need it start
-with `--grant fs` and a read root containing the project. S3 access uses `--grant net`; it is public
-anonymous read-only. `@print` would also need `--grant stdio`, but the export returns its document
-and the jobs use progress/logging.
+The configuration file is read through the filesystem host and requires `--grant fs`. Project runs
+default the read root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` still
+controls scripts, tests and extra roots. S3 access uses `--grant net`; it is public anonymous
+read-only. `@print` would also need `--grant stdio`, but the export returns its document and the jobs
+use progress/logging. A relative `--out` still needs an explicit containing `DROCER_FS_WRITE_ROOTS`.
 
 For a persistent deployment, enable a production profile in `drocer.toml`:
 
@@ -131,8 +135,8 @@ entry name.
 
 ```sh
 # JSON export to stdout; --out writes the same document to a file
-DROCER_FS_READ_ROOTS="$PWD" drocer run export-wbtc-ohlc --grant fs
-DROCER_FS_READ_ROOTS="$PWD" DROCER_FS_WRITE_ROOTS="$PWD" \
+drocer run export-wbtc-ohlc --grant fs
+DROCER_FS_WRITE_ROOTS="$PWD" \
   drocer run export-wbtc-ohlc --grant fs --out candles.json
 drocer run export-wbtc-ohlc --from 2025-01-01 --to 2025-01-31 --grant fs
 
@@ -184,8 +188,9 @@ The real-date sample and manual cross-check are in [docs/golden-sample.md](docs/
   The S3 projected-read performance fix (#4408) is accepted in Drocer 0.10.0; the direct 2020-07-01
   daily run succeeded and matches the local [golden sample](docs/golden-sample.md). The local
   `golden_sample` helper remains a verification tool.
-- Filesystem targets must be relative with a containing `DROCER_FS_READ_ROOTS`/`DROCER_FS_WRITE_ROOTS`
-  configured; absolute paths are refused (feature 0009 clarified the error; it was not a job-host gap).
+- Project runs default the read root to the canonical current directory; an explicit
+  `DROCER_FS_READ_ROOTS` wins and is not extended. Writes still need a relative target under an
+  explicit containing `DROCER_FS_WRITE_ROOTS`; absolute paths are refused.
 - Named time zones are not implemented in Drocer; Europe/Berlin is owned by systemd.
 - The daily job tracks three consecutive incomplete runs in its checkpoint and panics on the third,
   which triggers the systemd failure alert. An unavailable day is left without a candle and retried

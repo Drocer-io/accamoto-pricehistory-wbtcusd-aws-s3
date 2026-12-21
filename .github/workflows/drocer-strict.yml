@@ -1,0 +1,25 @@
+name: Drocer strict checks
+
+on:
+  pull_request:
+
+jobs:
+  strict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: drocer-dev/setup-drocer@v1
+      - name: Check every maintained file
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            drocer check --strict "$file"
+          done < <(find src tests seeds -name '*.drocer' -print0)
+      - name: Lint every maintained file
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            drocer lint --profile strict "$file"
+          done < <(find src tests seeds -name '*.drocer' -print0)

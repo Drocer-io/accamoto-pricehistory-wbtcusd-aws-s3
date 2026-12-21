@@ -25,8 +25,7 @@ curl -o /tmp/wbtc-golden-2020-07-01/logs-2020-07-01.parquet \
   'https://aws-public-blockchain.s3.us-east-2.amazonaws.com/v1.0/eth/logs/date=2020-07-01/part-00000-ac421047-fcb2-4aa7-aa6b-6be638f4a86c-c000.snappy.parquet'
 DROCER_FS_READ_ROOTS="$PWD:/tmp/wbtc-golden-2020-07-01" \
   drocer run golden_sample --grant fs,net -- 2020-07-01 "file:///tmp/wbtc-golden-2020-07-01"
-DROCER_FS_READ_ROOTS="$PWD" \
-  drocer run export-wbtc-ohlc --grant fs --from 2020-07-01 --to 2020-07-01
+drocer run export-wbtc-ohlc --grant fs --from 2020-07-01 --to 2020-07-01
 ```
 
 Result from the export:

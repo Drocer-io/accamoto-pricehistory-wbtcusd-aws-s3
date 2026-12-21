@@ -9,6 +9,4 @@ Type=oneshot
 WorkingDirectory=/opt/accamoto-pricehistory-wbtcusd-aws-s3
 EnvironmentFile=-/etc/wbtc-ohlc.env
 Environment=DROCER_DATA=/var/lib/wbtc-ohlc
-Environment=DROCER_FS_READ_ROOTS=/opt/accamoto-pricehistory-wbtcusd-aws-s3
-Environment=DROCER_FS_WRITE_ROOTS=/opt/accamoto-pricehistory-wbtcusd-aws-s3
 ExecStart=/usr/local/bin/drocer --profile prod run daily_update --grant fs,net
