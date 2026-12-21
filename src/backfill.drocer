@@ -88,7 +88,7 @@ fn previous_utc_day(): date {
 #[write]
 #[external]
 job backfill() {
-    let cfg = try config.load_config()
+    let cfg = try config.AppConfig.load()
     let first = date_from_text(cfg.backfill_start_date)
     let last = previous_utc_day()
     let done_text = checkpoint.get("done")
@@ -101,12 +101,12 @@ job backfill() {
     mut let completed = 0
     while (day <= last) {
         progress("backfill", completed, total_days, iso_date(day))
-        let outcome = source.ingest_day(day, cfg)
+        let outcome = source.DayResult.ingest_day(day, cfg)
         if (not outcome.available) {
             warn("ingest", "backfill source unavailable", { day: iso_date(day) })
             return
         }
-        let candle = uniswap.accumulator_candle(outcome.acc, day, cfg)
+        let candle = outcome.acc.to_candle(day, cfg)
         if (candle is not null) {
             let _ = candle.upsert()
         }

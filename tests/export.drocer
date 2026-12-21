@@ -30,48 +30,52 @@ let ExportDocument = record {
     candles: [CandleJson],
 }
 
-#[allow(W7911, reason = "test fixture builder constructs a minimal AppConfig for export tests")]
-fn test_config(): config.AppConfig {
-    return config.AppConfig {
-        symbol: "WBTC/USD",
-        interval: "1d",
-        candle_timezone: "UTC",
-        source: config.Source {
-            bucket: "aws-public-blockchain",
-            prefix: "v1.0/eth",
-            version: "v1.0",
-            region: "us-east-2",
-            tables: ["logs"],
-            anonymous: true,
-        },
-        tokens: [],
-        pools: [],
-        schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
-        correction_window_days: 7,
-        backfill_start_date: "2020-05-01",
-        algorithm_version: "1",
-        json_precision: 8,
+extend config.AppConfig {
+    /// Builds a minimal configuration for the export document tests.
+    fn export_test_config(): config.AppConfig {
+        return config.AppConfig {
+            symbol: "WBTC/USD",
+            interval: "1d",
+            candle_timezone: "UTC",
+            source: config.Source {
+                bucket: "aws-public-blockchain",
+                prefix: "v1.0/eth",
+                version: "v1.0",
+                region: "us-east-2",
+                tables: ["logs"],
+                anonymous: true,
+            },
+            tokens: [],
+            pools: [],
+            schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
+            correction_window_days: 7,
+            backfill_start_date: "2020-05-01",
+            algorithm_version: "1",
+            json_precision: 8,
+        }
     }
 }
 
-#[allow(W7911, reason = "test fixture builder constructs a Candle beside the export assertions")]
-fn candle_row(day: string, open: decimal, close: decimal): candles.Candle {
-    let date_value = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
-    return candles.Candle {
-        date: date_value,
-        open: open,
-        high: open,
-        low: close,
-        close: close,
-        volume_wbtc: 1.0,
-        volume_usd: 100000.0,
-        vwap: open,
-        trade_count: 1,
-        first_trade_ref: "block:1 tx:0x1 log:0",
-        last_trade_ref: "block:1 tx:0x1 log:0",
-        source_partition: "v1.0/eth/logs/date=fixture",
-        source_version: "v1.0",
-        algorithm_version: "1",
+extend candles.Candle {
+    /// Builds a fixture candle with the supplied open and close for export assertions.
+    fn export_test_candle(day: string, open: decimal, close: decimal): candles.Candle {
+        let date_value = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
+        return candles.Candle {
+            date: date_value,
+            open: open,
+            high: open,
+            low: close,
+            close: close,
+            volume_wbtc: 1.0,
+            volume_usd: 100000.0,
+            vwap: open,
+            trade_count: 1,
+            first_trade_ref: "block:1 tx:0x1 log:0",
+            last_trade_ref: "block:1 tx:0x1 log:0",
+            source_partition: "v1.0/eth/logs/date=fixture",
+            source_version: "v1.0",
+            algorithm_version: "1",
+        }
     }
 }
 
@@ -79,10 +83,10 @@ fn candle_row(day: string, open: decimal, close: decimal): candles.Candle {
 #[test]
 fn renders_metadata_gaps_and_candles() {
     let rows = [
-        candle_row("2025-01-01", 100.0, 101.0),
-        candle_row("2025-01-03", 102.0, 103.0),
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
     ]
-    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", test_config())
+    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     let parsed = json.decode(document, ExportDocument)
     assert(parsed.schema_version == "1")
     assert(parsed.symbol == "WBTC/USD")
@@ -104,11 +108,11 @@ fn renders_metadata_gaps_and_candles() {
 #[test]
 fn filters_the_export_range() {
     let rows = [
-        candle_row("2025-01-01", 100.0, 101.0),
-        candle_row("2025-01-03", 102.0, 103.0),
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
     ]
     let from: date = "2025-01-02"
-    let document = export.render_json(rows, from, null, "2025-01-04T00:00:00Z", test_config())
+    let document = export.render_json(rows, from, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     let parsed = json.decode(document, ExportDocument)
     assert(length(parsed.candles) == 1)
     assert(parsed.candles[0].date == "2025-01-03")
@@ -119,10 +123,10 @@ fn filters_the_export_range() {
 #[test]
 fn gaps_cross_month_and_leap_year_boundaries() {
     let rows = [
-        candle_row("2024-02-28", 100.0, 101.0),
-        candle_row("2024-03-01", 102.0, 103.0),
+        candles.Candle.export_test_candle("2024-02-28", 100.0, 101.0),
+        candles.Candle.export_test_candle("2024-03-01", 102.0, 103.0),
     ]
-    let document = export.render_json(rows, null, null, "2024-03-02T00:00:00Z", test_config())
+    let document = export.render_json(rows, null, null, "2024-03-02T00:00:00Z", config.AppConfig.export_test_config())
     let parsed = json.decode(document, ExportDocument)
     assert(length(parsed.gaps) == 1)
     assert(parsed.gaps[0] == "2024-02-29")
@@ -134,7 +138,7 @@ fn gaps_cross_month_and_leap_year_boundaries() {
 #[read]
 #[clock]
 fn exports_the_candle_table() {
-    let document = export.export_document(null, null, test_config())
+    let document = export.export_document(null, null, config.AppConfig.export_test_config())
     let parsed = json.decode(document, ExportDocument)
     assert(length(parsed.candles) == 2)
     assert(length(parsed.gaps) == 1)
@@ -163,11 +167,11 @@ fn reads_seed_candles() {
 #[read]
 fn seed_document_matches_fixture() {
     let rows = candles.read_candles()
-    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", test_config())
+    let document = export.render_json(rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     let fixture_rows = [
-        candle_row("2025-01-01", 100.0, 101.0),
-        candle_row("2025-01-03", 102.0, 103.0),
+        candles.Candle.export_test_candle("2025-01-01", 100.0, 101.0),
+        candles.Candle.export_test_candle("2025-01-03", 102.0, 103.0),
     ]
-    let fixture = export.render_json(fixture_rows, null, null, "2025-01-04T00:00:00Z", test_config())
+    let fixture = export.render_json(fixture_rows, null, null, "2025-01-04T00:00:00Z", config.AppConfig.export_test_config())
     assert(document == fixture)
 }

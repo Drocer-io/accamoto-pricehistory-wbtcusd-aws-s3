@@ -77,8 +77,8 @@ Repository: https://github.com/mdboard-io/mdboard
 - Documentation standard: a short one-paragraph summary before the first section heading; use
   `# Notes`, `# Fields`, `# Errors`, `# Effects` and `# Examples` for the rest. Tests and seeds
   carry module and declaration docs.
-- Prefer extension methods and static constructors for project and stdlib operations; a namespace
-  helper needs a substantive `#[allow(W7911, reason = "…")]`. Extension-registering imports
+- Prefer extension methods and static constructors for project and stdlib operations. This project
+  has no `W7911` allowances; keep behaviour on the type that owns it. Extension-registering imports
   (`std/time`, `std/text`, `std/math`, `std/fs`, `std/parquet`) stay even when their alias is not
   referenced. The current build counts the extension method call as the import's use, so no
   project-level `W7906` allowance is needed.

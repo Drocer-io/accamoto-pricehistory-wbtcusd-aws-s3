@@ -1,5 +1,6 @@
 //! Regression tests for Uniswap v2/v3 swap decoding and daily aggregation.
 
+let candles = @import("../src/candles.drocer")
 let config = @import("../src/config.drocer")
 let uniswap = @import("../src/uniswap.drocer")
 
@@ -14,47 +15,51 @@ let v2_data_1 = "0x0000000000000000000000000000000000000000000000000000000005f5e
 let v2_data_2 = "0x000000000000000000000000000000000000000000000000000000000bebc200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002c3ce1ec00"
 let v3_data = "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffd050f800000000000000000000000000000000000000000000000000000000ba43b7400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
 
-#[allow(W7911, reason = "test fixture builder constructs the decoder configuration")]
-fn test_config(): config.AppConfig {
-    return config.AppConfig {
-        symbol: "WBTC/USD",
-        interval: "1d",
-        candle_timezone: "UTC",
-        source: config.Source {
-            bucket: "aws-public-blockchain",
-            prefix: "v1.0/eth",
-            version: "v1.0",
-            region: "us-east-2",
-            tables: ["logs"],
-            anonymous: true,
-        },
-        tokens: [
-            config.Token { symbol: "WBTC", address: wbtc, decimals: 8 },
-            config.Token { symbol: "USDC", address: usdc, decimals: 6 },
-        ],
-        pools: [
-            config.Pool { address: v2_pool, protocol: "uniswap_v2", fee: 0, token0: wbtc, token1: usdc },
-            config.Pool { address: v3_pool, protocol: "uniswap_v3", fee: 500, token0: wbtc, token1: usdc },
-        ],
-        schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
-        correction_window_days: 7,
-        backfill_start_date: "2020-05-01",
-        algorithm_version: "1",
-        json_precision: 8,
+extend config.AppConfig {
+    /// Builds the decoder configuration used by the Uniswap aggregation tests.
+    fn uniswap_test_config(): config.AppConfig {
+        return config.AppConfig {
+            symbol: "WBTC/USD",
+            interval: "1d",
+            candle_timezone: "UTC",
+            source: config.Source {
+                bucket: "aws-public-blockchain",
+                prefix: "v1.0/eth",
+                version: "v1.0",
+                region: "us-east-2",
+                tables: ["logs"],
+                anonymous: true,
+            },
+            tokens: [
+                config.Token { symbol: "WBTC", address: wbtc, decimals: 8 },
+                config.Token { symbol: "USDC", address: usdc, decimals: 6 },
+            ],
+            pools: [
+                config.Pool { address: v2_pool, protocol: "uniswap_v2", fee: 0, token0: wbtc, token1: usdc },
+                config.Pool { address: v3_pool, protocol: "uniswap_v3", fee: 500, token0: wbtc, token1: usdc },
+            ],
+            schedule: config.Schedule { time: "02:00", timezone: "Europe/Berlin" },
+            correction_window_days: 7,
+            backfill_start_date: "2020-05-01",
+            algorithm_version: "1",
+            json_precision: 8,
+        }
     }
 }
 
-#[allow(W7911, reason = "test fixture builder constructs synthetic logs beside the decoder assertions")]
-fn make_log(address: string, topic: string, data: string, block: i64, tx: string): uniswap.Log {
-    return uniswap.Log {
-        address: address,
-        topics: [topic, "0x01", "0x02"],
-        data: data,
-        transaction_index: 0,
-        log_index: 0,
-        transaction_hash: tx,
-        block_number: block,
-        date: "2025-01-01",
+extend uniswap.Log {
+    /// Builds a synthetic log for the decoder assertions.
+    fn test_log(address: string, topic: string, data: string, block: i64, tx: string): uniswap.Log {
+        return uniswap.Log {
+            address: address,
+            topics: [topic, "0x01", "0x02"],
+            data: data,
+            transaction_index: 0,
+            log_index: 0,
+            transaction_hash: tx,
+            block_number: block,
+            date: "2025-01-01",
+        }
     }
 }
 
@@ -62,13 +67,13 @@ fn make_log(address: string, topic: string, data: string, block: i64, tx: string
 #[test]
 fn aggregates_v2_and_v3_swaps() {
     let logs = [
-        make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
-        make_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
-        make_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
-        make_log("0xdead", v2_topic, v2_data_1, 103, "0x4444"),
-        make_log(v2_pool, "0xdeadbeef", v2_data_1, 104, "0x5555"),
+        uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
+        uniswap.Log.test_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
+        uniswap.Log.test_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
+        uniswap.Log.test_log("0xdead", v2_topic, v2_data_1, 103, "0x4444"),
+        uniswap.Log.test_log(v2_pool, "0xdeadbeef", v2_data_1, 104, "0x5555"),
     ]
-    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.uniswap_test_config())!!
     let expected_day: date = "2025-01-01"
     assert(candle.date == expected_day)
     assert(candle.open == 100000.0)
@@ -90,10 +95,10 @@ fn aggregates_v2_and_v3_swaps() {
 #[test]
 fn aggregates_v2_swaps() {
     let logs = [
-        make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
-        make_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
+        uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111"),
+        uniswap.Log.test_log(v2_pool, v2_topic, v2_data_2, 102, "0x3333"),
     ]
-    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.uniswap_test_config())!!
     assert(candle.open == 100000.0)
     assert(candle.high == 100000.0)
     assert(candle.low == 95000.0)
@@ -108,9 +113,9 @@ fn aggregates_v2_swaps() {
 #[test]
 fn aggregates_v3_swaps() {
     let logs = [
-        make_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
+        uniswap.Log.test_log(v3_pool, v3_topic, v3_data, 101, "0x2222"),
     ]
-    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())!!
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.uniswap_test_config())!!
     assert(candle.open == 100000.0)
     assert(candle.high == 100000.0)
     assert(candle.low == 100000.0)
@@ -124,8 +129,8 @@ fn aggregates_v3_swaps() {
 /// Builds and checks the synthetic log fixtures used by the decoder tests.
 #[test]
 fn builds_test_inputs() {
-    let cfg = test_config()
-    let log = make_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111")
+    let cfg = config.AppConfig.uniswap_test_config()
+    let log = uniswap.Log.test_log(v2_pool, v2_topic, v2_data_1, 100, "0x1111")
     assert(cfg.symbol == "WBTC/USD")
     assert(length(cfg.tokens) == 2)
     assert(length(cfg.pools) == 2)
@@ -137,8 +142,8 @@ fn builds_test_inputs() {
 #[test]
 fn returns_no_candle_without_qualifying_swaps() {
     let logs = [
-        make_log("0xdead", v2_topic, v2_data_1, 100, "0x1111"),
+        uniswap.Log.test_log("0xdead", v2_topic, v2_data_1, 100, "0x1111"),
     ]
-    let candle = uniswap.candle_for_day("2025-01-01", logs, test_config())
+    let candle = candles.Candle.for_day("2025-01-01", logs, config.AppConfig.uniswap_test_config())
     assert(candle is null)
 }

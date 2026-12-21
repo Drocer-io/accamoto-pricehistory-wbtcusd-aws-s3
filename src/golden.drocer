@@ -30,12 +30,12 @@ let uniswap = @import("./uniswap.drocer")
 #[write]
 #[external]
 job golden_sample(day: date, root: string) {
-    let cfg = try config.load_config()
-    let outcome = source.ingest_local(root, cfg)
+    let cfg = try config.AppConfig.load()
+    let outcome = source.DayResult.ingest_local(root, cfg)
     if (not outcome.available) {
         @panic("local parquet source unavailable")
     }
-    let candle = uniswap.accumulator_candle(outcome.acc, day, cfg)
+    let candle = outcome.acc.to_candle(day, cfg)
     if (candle is null) {
         @panic("no qualifying swaps for the date")
     }

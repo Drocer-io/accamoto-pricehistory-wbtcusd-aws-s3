@@ -8,7 +8,7 @@
 - This project uses the 21 December 2026 Drocer build (named stdlib errors, object-oriented
   standard library, live job progress, read-only access, default project read root).
 - The strict project quality profile applies to `src`, `tests` and `seeds`: short summary docs with
-  headings, documented tests/seeds, reasoned `W7911` allowances and clean `drocer lint`.
+  headings, documented tests/seeds, no `W7911` allowances and clean `drocer lint`.
 - Repository documentation uses the installed `accamoto/repository-docs` mdBoard artefact under
   `plugins/mdboard/accamoto/repository-docs/`; see its
   [README](plugins/mdboard/accamoto/repository-docs/README.md) and run its local checker after

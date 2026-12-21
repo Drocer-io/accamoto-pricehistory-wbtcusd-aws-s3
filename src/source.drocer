@@ -13,7 +13,7 @@
 //! column is a UTF-8 string. The S3 reader is read-only and anonymous, and the
 //! configured region is required for the AWS bucket.
 //!
-//! `ingest_day` reports source availability through `DayResult.available`. Setup
+//! `DayResult.ingest_day` reports source availability through `DayResult.available`. Setup
 //! failures (listing, opening, batch-scanner creation) are converted to
 //! `available = false`; an error raised while pulling batches from the lazy
 //! scanner propagates to the caller. `available = true` means the partition was
@@ -84,17 +84,6 @@ fn format_date(day: date): string {
     return time.format_rfc3339(time.start_of_day(day)).take(10)
 }
 
-/// The source root for the configured dataset.
-///
-/// # Notes
-///
-/// The configuration prefix already includes the dataset path (`v1.0/eth`);
-/// `logs` is the table being read.
-#[allow(W7911, reason = "source URL construction is a configuration projection owned by the source pipeline")]
-fn source_url(cfg: config.AppConfig): string {
-    return "s3://" + cfg.source.bucket + "/" + cfg.source.prefix + "/logs"
-}
-
 /// Lists the Parquet object paths under a root and prefix.
 ///
 /// # Notes
@@ -125,22 +114,7 @@ fn list_log_files(root: string, prefix: string, region: ?string): files.FsError 
 #[external]
 fn log_files(day: date, cfg: config.AppConfig): files.FsError ! [string] {
     let prefix = "date=" + format_date(day) + "/"
-    return list_log_files(source_url(cfg), prefix, cfg.source.region)
-}
-
-/// Tests whether an address is one of the configured pools.
-///
-/// # Notes
-///
-/// Ethereum addresses are compared case-insensitively; checksum casing is not
-/// significant here.
-fn is_pool(address: string, cfg: config.AppConfig): bool {
-    for (pool in cfg.pools) {
-        if (pool.address.equals_ignore_case(address)) {
-            return true
-        }
-    }
-    return false
+    return list_log_files(cfg.source_url(), prefix, cfg.source.region)
 }
 
 /// Converts a projected Parquet row into the decoder's log shape.
@@ -152,39 +126,47 @@ fn is_pool(address: string, cfg: config.AppConfig): bool {
 /// are rows from addresses that are not configured pools. The returned `topics`
 /// list is a non-optional list of non-optional strings; `date` is preserved as
 /// the source string.
-#[allow(W7911, reason = "Parquet row conversion is the source streaming boundary; a LogRow method would split projection and null filtering")]
-fn to_log(row: LogRow, cfg: config.AppConfig): ?uniswap.Log {
-    if (row.address is null) { return null }
-    if (row.topics is null) { return null }
-    if (row.data is null) { return null }
-    if (row.transaction_index is null) { return null }
-    if (row.log_index is null) { return null }
-    if (row.transaction_hash is null) { return null }
-    if (row.block_number is null) { return null }
-    if (row.date is null) { return null }
-    let address = row.address!!
-    let topics_value = row.topics!!
-    let data = row.data!!
-    let transaction_index = row.transaction_index!!
-    let log_index = row.log_index!!
-    let transaction_hash = row.transaction_hash!!
-    let block_number = row.block_number!!
-    let date = row.date!!
-    if (not is_pool(address, cfg)) { return null }
-    mut let topics = []
-    for (topic in topics_value) {
-        if (topic is null) { return null }
-        topics.push(topic)
-    }
-    return uniswap.Log {
-        address: address,
-        topics: topics,
-        data: data,
-        transaction_index: transaction_index,
-        log_index: log_index,
-        transaction_hash: transaction_hash,
-        block_number: block_number,
-        date: date,
+extend LogRow {
+    /// Converts a projected Parquet row into the decoder's log shape.
+    ///
+    /// # Notes
+    /// All eight projected fields must be non-null, and every element of the `topics` list must be
+    /// non-null. Rows with a missing value are skipped, as are rows from addresses that are not
+    /// configured pools. The returned `topics` list is a non-optional list of non-optional strings;
+    /// `date` is preserved as the source string.
+    fn to_log(self, cfg: config.AppConfig): ?uniswap.Log {
+        if (self.address is null) { return null }
+        if (self.topics is null) { return null }
+        if (self.data is null) { return null }
+        if (self.transaction_index is null) { return null }
+        if (self.log_index is null) { return null }
+        if (self.transaction_hash is null) { return null }
+        if (self.block_number is null) { return null }
+        if (self.date is null) { return null }
+        let address = self.address!!
+        let topics_value = self.topics!!
+        let data = self.data!!
+        let transaction_index = self.transaction_index!!
+        let log_index = self.log_index!!
+        let transaction_hash = self.transaction_hash!!
+        let block_number = self.block_number!!
+        let date = self.date!!
+        if (not cfg.is_pool(address)) { return null }
+        mut let topics = []
+        for (topic in topics_value) {
+            if (topic is null) { return null }
+            topics.push(topic)
+        }
+        return uniswap.Log {
+            address: address,
+            topics: topics,
+            data: data,
+            transaction_index: transaction_index,
+            log_index: log_index,
+            transaction_hash: transaction_hash,
+            block_number: block_number,
+            date: date,
+        }
     }
 }
 
@@ -201,45 +183,6 @@ pub let DayResult = record {
     pub available: bool,
     /// Aggregate of qualifying swaps; `trade_count == 0` means none.
     pub acc: uniswap.TradeAccumulator,
-}
-
-/// Scans a list of Parquet paths into one day's trade accumulator.
-///
-/// # Notes
-///
-/// The object store is opened once for `root`; each path is then opened as a
-/// Parquet file and scanned with the eight-column projection. Store-open, blob,
-/// file-open and batch-scanner creation errors return an unavailable result with
-/// an empty accumulator. Errors during iteration of the lazy batch stream are
-/// not caught here and propagate to the caller. The function does not apply a
-/// date filter: the caller is responsible for choosing the partition(s).
-#[external]
-#[allow(W7911, reason = "DayResult is the result of the streaming orchestration, not a record factory")]
-fn scan_files(paths: [string], root: string, region: ?string, cfg: config.AppConfig): DayResult {
-    let store = files.FileSystem.open(root, null, region, null) catch {
-        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-    }
-    mut let acc = uniswap.empty_trade_accumulator()
-    for (path in paths) {
-        let blob = store.blob(path) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        let file = pq.ParquetFile.open(blob) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
-            return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
-        }
-        for (batch in scanner) {
-            for (row in batch) {
-                let log = to_log(row, cfg)
-                if (log is not null) {
-                    acc = uniswap.apply_log(acc, log, cfg)
-                }
-            }
-        }
-    }
-    return DayResult { available: true, acc: acc }
 }
 
 /// Lists every Parquet object under a local directory.
@@ -261,37 +204,72 @@ fn local_log_files(root: string): files.FsError ! [string] {
     return paths
 }
 
-/// Reads one UTC date from the configured S3 source.
-///
-/// # Notes
-///
-/// The date selects the `date=YYYY-MM-DD` partition and the configured region
-/// drives the S3 store. A listing failure is reported as unavailable; otherwise
-/// the returned accumulator contains all qualifying swaps in the partition.
-/// This is the production ingestion entry used by the backfill and daily jobs.
-#[external]
-#[allow(W7911, reason = "ingestion composes config, listing and streaming; keep it as the pipeline entry")]
-pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
-    let listed = log_files(day, cfg) catch {
-        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+pub extend DayResult {
+    /// Scans a list of Parquet paths into one day's trade accumulator.
+    ///
+    /// # Notes
+    /// The object store is opened once for `root`; each path is then opened as a Parquet file and
+    /// scanned with the eight-column projection. Store-open, blob, file-open and batch-scanner
+    /// creation errors return an unavailable result with an empty accumulator. Errors during
+    /// iteration of the lazy batch stream are not caught here and propagate to the caller. The
+    /// function does not apply a date filter: the caller is responsible for choosing the
+    /// partition(s).
+    #[external]
+    fn scan_files(paths: [string], root: string, region: ?string, cfg: config.AppConfig): DayResult {
+        let store = files.FileSystem.open(root, null, region, null) catch {
+            return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+        }
+        mut let acc = uniswap.TradeAccumulator.empty()
+        for (path in paths) {
+            let blob = store.blob(path) catch {
+                return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+            }
+            let file = pq.ParquetFile.open(blob) catch {
+                return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+            }
+            let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
+                return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+            }
+            for (batch in scanner) {
+                for (row in batch) {
+                    let log = row.to_log(cfg)
+                    if (log is not null) {
+                        acc = acc.apply_log(log, cfg)
+                    }
+                }
+            }
+        }
+        return DayResult { available: true, acc: acc }
     }
-    return scan_files(listed, source_url(cfg), cfg.source.region, cfg)
-}
 
-/// Reads all Parquet logs under a local directory.
-///
-/// # Notes
-///
-/// This is the offline counterpart of `ingest_day`: it uses the same projection
-/// and decoder, but no date or region filter. The caller chooses the root and
-/// assigns the resulting accumulator to the desired date.
-#[external]
-#[allow(W7911, reason = "local ingestion is the offline counterpart of the pipeline entry")]
-pub fn ingest_local(root: string, cfg: config.AppConfig): DayResult {
-    let listed = local_log_files(root) catch {
-        return DayResult { available: false, acc: uniswap.empty_trade_accumulator() }
+    /// Reads one UTC date from the configured S3 source.
+    ///
+    /// # Notes
+    /// The date selects the `date=YYYY-MM-DD` partition and the configured region drives the S3
+    /// store. A listing failure is reported as unavailable; otherwise the returned accumulator
+    /// contains all qualifying swaps in the partition. This is the production ingestion entry used
+    /// by the backfill and daily jobs.
+    #[external]
+    pub fn ingest_day(day: date, cfg: config.AppConfig): DayResult {
+        let listed = log_files(day, cfg) catch {
+            return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+        }
+        return DayResult.scan_files(listed, cfg.source_url(), cfg.source.region, cfg)
     }
-    return scan_files(listed, root, null, cfg)
+
+    /// Reads all Parquet logs under a local directory.
+    ///
+    /// # Notes
+    /// This is the offline counterpart of `ingest_day`: it uses the same projection and decoder,
+    /// but no date or region filter. The caller chooses the root and assigns the resulting
+    /// accumulator to the desired date.
+    #[external]
+    pub fn ingest_local(root: string, cfg: config.AppConfig): DayResult {
+        let listed = local_log_files(root) catch {
+            return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
+        }
+        return DayResult.scan_files(listed, root, null, cfg)
+    }
 }
 
 /// Counts Parquet objects and rows under a root.

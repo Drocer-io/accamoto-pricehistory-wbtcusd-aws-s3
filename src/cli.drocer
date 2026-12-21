@@ -24,7 +24,7 @@ let files = @import("std/fs")
 #[clock]
 #[external]
 fn export_wbtc_ohlc(from: ?date = null, to: ?date = null, out: ?string = null): files.FsError ! string {
-    let cfg = try config.load_config()
+    let cfg = try config.AppConfig.load()
     let document = export.export_document(from, to, cfg)
     if (out is not null) {
         let _ = try files.write_text(out, document)

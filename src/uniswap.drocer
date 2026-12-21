@@ -56,9 +56,9 @@ let low_hex_offset = 48
 ///
 /// # Notes
 ///
-/// All fields are required and non-null at this point; `source.to_log` removes
-/// rows that contain nulls. `topics[0]` is the event signature. `date` is the
-/// source partition's UTF-8 date string.
+/// All fields are required and non-null at this point; the source row
+/// conversion removes rows that contain nulls. `topics[0]` is the event
+/// signature. `date` is the source partition's UTF-8 date string.
 pub let Log = record {
     /// Contract that emitted the log; matched against the configured pools.
     pub address: string,
@@ -87,7 +87,7 @@ let TradeAmounts = record {
 }
 
 /// One normalized WBTC/quote swap.
-let Trade = record {
+pub let Trade = record {
     /// Quote-token units per WBTC, with 18 decimal places.
     price: decimal,
     /// WBTC side of the swap in WBTC units.
@@ -193,166 +193,120 @@ fn signed_abs(word: string): i64 {
 /// record is ordered by token index, not by direction. Returns null for a
 /// different data length or when neither direction pattern holds. The token0-in
 /// branch is checked first; a valid v2 swap cannot satisfy both patterns.
-#[allow(W7911, reason = "the v2/v3 amount parsers are a protocol decoder pair over raw event data")]
-fn parse_v2_amounts(data: string): ?TradeAmounts {
-    let body = data.lowercase().remove_prefix("0x")
-    if (length(body) != hex_word_len * 4) { return null }
-    let a0_in = parse_low_hex(body.take(hex_word_len))
-    let a1_in = parse_low_hex(body.drop(hex_word_len).take(hex_word_len))
-    let a0_out = parse_low_hex(body.drop(hex_word_len * 2).take(hex_word_len))
-    let a1_out = parse_low_hex(body.drop(hex_word_len * 3).take(hex_word_len))
-    if (a0_in > 0 and a1_out > 0) {
-        return TradeAmounts { token0: a0_in, token1: a1_out }
+extend TradeAmounts {
+    /// Decodes the four v2 swap amounts and selects the trade direction.
+    ///
+    /// # Notes
+    /// The data must be exactly four 256-bit words. A valid swap has either `amount0In > 0` and
+    /// `amount1Out > 0` (token0 in, token1 out) or `amount1In > 0` and `amount0Out > 0` (token1 in,
+    /// token0 out). The returned record is ordered by token index, not by direction. Returns null
+    /// for a different data length or when neither direction pattern holds. The token0-in branch is
+    /// checked first; a valid v2 swap cannot satisfy both patterns.
+    fn from_v2(data: string): ?TradeAmounts {
+        let body = data.lowercase().remove_prefix("0x")
+        if (length(body) != hex_word_len * 4) { return null }
+        let a0_in = parse_low_hex(body.take(hex_word_len))
+        let a1_in = parse_low_hex(body.drop(hex_word_len).take(hex_word_len))
+        let a0_out = parse_low_hex(body.drop(hex_word_len * 2).take(hex_word_len))
+        let a1_out = parse_low_hex(body.drop(hex_word_len * 3).take(hex_word_len))
+        if (a0_in > 0 and a1_out > 0) {
+            return TradeAmounts { token0: a0_in, token1: a1_out }
+        }
+        if (a1_in > 0 and a0_out > 0) {
+            return TradeAmounts { token0: a0_out, token1: a1_in }
+        }
+        return null
     }
-    if (a1_in > 0 and a0_out > 0) {
-        return TradeAmounts { token0: a0_out, token1: a1_in }
+
+    /// Decodes the two signed v3 swap amounts as magnitudes.
+    ///
+    /// # Notes
+    /// The data must be exactly five 256-bit words. Only the first two words are used; the price,
+    /// liquidity and tick words are ignored. The sign relationship between the two amounts is not
+    /// checked here; the event semantics provide one input and one output. Returns null for a
+    /// different data length.
+    fn from_v3(data: string): ?TradeAmounts {
+        let body = data.lowercase().remove_prefix("0x")
+        if (length(body) != hex_word_len * 5) { return null }
+        let amount0 = signed_abs(body.take(hex_word_len))
+        let amount1 = signed_abs(body.drop(hex_word_len).take(hex_word_len))
+        return TradeAmounts { token0: amount0, token1: amount1 }
     }
-    return null
 }
 
-/// Decodes the two signed v3 swap amounts as magnitudes.
-///
-/// # Notes
-///
-/// The data must be exactly five 256-bit words. Only the first two words are
-/// used; the price, liquidity and tick words are ignored. The sign relationship
-/// between the two amounts is not checked here; the event semantics provide one
-/// input and one output. Returns null for a different data length.
-#[allow(W7911, reason = "the v2/v3 amount parsers are a protocol decoder pair over raw event data")]
-fn parse_v3_amounts(data: string): ?TradeAmounts {
-    let body = data.lowercase().remove_prefix("0x")
-    if (length(body) != hex_word_len * 5) { return null }
-    let amount0 = signed_abs(body.take(hex_word_len))
-    let amount1 = signed_abs(body.drop(hex_word_len).take(hex_word_len))
-    return TradeAmounts { token0: amount0, token1: amount1 }
-}
-
-/// Finds a configured pool by its contract address.
-///
-/// # Notes
-///
-/// Address comparison is case-insensitive. Returns null for an unknown address.
-#[allow(W7911, reason = "pool lookup projects configuration for the decoder; keeping it beside the decode pipeline avoids hidden AppConfig state")]
-fn find_pool(cfg: config.AppConfig, address: string): ?config.Pool {
-    for (pool in cfg.pools) {
-        if (pool.address.equals_ignore_case(address)) {
-            return pool
+extend Log {
+    /// Normalizes one swap to the WBTC/quote pair.
+    ///
+    /// # Notes
+    /// The pool's `token0`/`token1` order determines which decoded amount is WBTC; the other token
+    /// is the quote side. Both sides must be positive and both tokens must have a positive decimal
+    /// precision. The price is quote units per WBTC at 18 decimal places, and the amounts are
+    /// converted from raw units to human units. Returns null when WBTC is missing, a token
+    /// precision is unknown or zero, or either amount is not positive.
+    fn make_trade(self, pool: config.Pool, cfg: config.AppConfig, amounts: TradeAmounts): ?Trade {
+        let wbtc = cfg.wbtc_token()
+        if (wbtc is null) { return null }
+        let wbtc_is_token0 = pool.token0.equals_ignore_case(wbtc.address)
+        mut let wbtc_raw = amounts.token1
+        mut let quote_raw = amounts.token0
+        mut let quote_address = pool.token0
+        if (wbtc_is_token0) {
+            wbtc_raw = amounts.token0
+            quote_raw = amounts.token1
+            quote_address = pool.token1
+        }
+        if (wbtc_raw <= 0 or quote_raw <= 0) { return null }
+        let quote_decimals = cfg.token_decimals(quote_address)
+        if (wbtc.decimals <= 0 or quote_decimals <= 0) { return null }
+        let wbtc_amount = wbtc_raw.to_decimal() / decimal.power_of_ten(wbtc.decimals)
+        let quote_amount = quote_raw.to_decimal() / decimal.power_of_ten(quote_decimals)
+        let price = quote_amount.divide(wbtc_amount, 18)
+        return Trade {
+            price: price,
+            wbtc_amount: wbtc_amount,
+            quote_amount: quote_amount,
+            block_number: self.block_number,
+            transaction_index: self.transaction_index,
+            log_index: self.log_index,
+            reference: "block:{self.block_number} tx:{self.transaction_hash} log:{self.log_index}",
         }
     }
-    return null
-}
 
-/// Finds the configured WBTC token by symbol.
-///
-/// # Notes
-///
-/// The symbol comparison is exact (`WBTC`), not case-insensitive. Returns null
-/// when the configuration has no WBTC token.
-#[allow(W7911, reason = "token lookup projects configuration for the decoder")]
-fn wbtc_token(cfg: config.AppConfig): ?config.Token {
-    for (token in cfg.tokens) {
-        if (token.symbol == "WBTC") {
-            return token
+    /// Decodes a v2 swap from the event data.
+    fn decode_v2(self, pool: config.Pool, cfg: config.AppConfig): ?Trade {
+        let amounts = TradeAmounts.from_v2(self.data)
+        if (amounts is null) { return null }
+        return self.make_trade(pool, cfg, amounts)
+    }
+
+    /// Decodes a v3 swap from the event data.
+    fn decode_v3(self, pool: config.Pool, cfg: config.AppConfig): ?Trade {
+        let amounts = TradeAmounts.from_v3(self.data)
+        if (amounts is null) { return null }
+        return self.make_trade(pool, cfg, amounts)
+    }
+
+    /// Decodes a log into a trade when it is a qualifying swap.
+    ///
+    /// # Notes
+    /// The log address must match a configured pool, `topics[0]` must be that protocol's swap
+    /// signature, and the data must have the protocol's event layout. Logs for other addresses,
+    /// events, protocols or malformed data return null and are ignored by the accumulator.
+    fn decode(self, cfg: config.AppConfig): ?Trade {
+        let pool = cfg.find_pool(self.address)
+        if (pool is null) { return null }
+        if (length(self.topics) == 0) { return null }
+        let topic = self.topics[0]
+        if (pool.protocol == "uniswap_v2") {
+            if (not topic.equals_ignore_case(v2_swap_topic)) { return null }
+            return self.decode_v2(pool, cfg)
         }
-    }
-    return null
-}
-
-/// Returns the configured decimal precision for a token address.
-///
-/// # Notes
-///
-/// Address comparison is case-insensitive. An unknown token returns 0, which
-/// the trade builder treats as unusable rather than assuming a precision.
-#[allow(W7911, reason = "decimal lookup projects configuration for the trade builder")]
-fn token_decimals(cfg: config.AppConfig, address: string): i64 {
-    for (token in cfg.tokens) {
-        if (token.address.equals_ignore_case(address)) {
-            return token.decimals
+        if (pool.protocol == "uniswap_v3") {
+            if (not topic.equals_ignore_case(v3_swap_topic)) { return null }
+            return self.decode_v3(pool, cfg)
         }
+        return null
     }
-    return 0
-}
-
-/// Normalizes one swap to the WBTC/quote pair.
-///
-/// # Notes
-///
-/// The pool's `token0`/`token1` order determines which decoded amount is WBTC;
-/// the other token is the quote side. Both sides must be positive and both
-/// tokens must have a positive decimal precision. The price is quote units per
-/// WBTC at 18 decimal places, and the amounts are converted from raw units to
-/// human units. Returns null when WBTC is missing, a token precision is unknown
-/// or zero, or either amount is not positive.
-#[allow(W7911, reason = "normalisation composes configuration, pool and decoded amounts in one pipeline step")]
-fn make_trade(log: Log, pool: config.Pool, cfg: config.AppConfig, amounts: TradeAmounts): ?Trade {
-    let wbtc = wbtc_token(cfg)
-    if (wbtc is null) { return null }
-    let wbtc_is_token0 = pool.token0.equals_ignore_case(wbtc.address)
-    mut let wbtc_raw = amounts.token1
-    mut let quote_raw = amounts.token0
-    mut let quote_address = pool.token0
-    if (wbtc_is_token0) {
-        wbtc_raw = amounts.token0
-        quote_raw = amounts.token1
-        quote_address = pool.token1
-    }
-    if (wbtc_raw <= 0 or quote_raw <= 0) { return null }
-    let quote_decimals = token_decimals(cfg, quote_address)
-    if (wbtc.decimals <= 0 or quote_decimals <= 0) { return null }
-    let wbtc_amount = wbtc_raw.to_decimal() / decimal.power_of_ten(wbtc.decimals)
-    let quote_amount = quote_raw.to_decimal() / decimal.power_of_ten(quote_decimals)
-    let price = quote_amount.divide(wbtc_amount, 18)
-    return Trade {
-        price: price,
-        wbtc_amount: wbtc_amount,
-        quote_amount: quote_amount,
-        block_number: log.block_number,
-        transaction_index: log.transaction_index,
-        log_index: log.log_index,
-        reference: "block:{log.block_number} tx:{log.transaction_hash} log:{log.log_index}",
-    }
-}
-
-/// Decodes a v2 swap from the event data.
-#[allow(W7911, reason = "protocol decode steps are one pipeline over Log and configuration")]
-fn decode_v2(log: Log, pool: config.Pool, cfg: config.AppConfig): ?Trade {
-    let amounts = parse_v2_amounts(log.data)
-    if (amounts is null) { return null }
-    return make_trade(log, pool, cfg, amounts)
-}
-
-/// Decodes a v3 swap from the event data.
-#[allow(W7911, reason = "protocol decode steps are one pipeline over Log and configuration")]
-fn decode_v3(log: Log, pool: config.Pool, cfg: config.AppConfig): ?Trade {
-    let amounts = parse_v3_amounts(log.data)
-    if (amounts is null) { return null }
-    return make_trade(log, pool, cfg, amounts)
-}
-
-/// Decodes a log into a trade when it is a qualifying swap.
-///
-/// # Notes
-///
-/// The log address must match a configured pool, `topics[0]` must be that
-/// protocol's swap signature, and the data must have the protocol's event
-/// layout. Logs for other addresses, events, protocols or malformed data return
-/// null and are ignored by the accumulator.
-#[allow(W7911, reason = "the dispatch entry is the decoder boundary, not a Log operation")]
-fn decode_trade(log: Log, cfg: config.AppConfig): ?Trade {
-    let pool = find_pool(cfg, log.address)
-    if (pool is null) { return null }
-    if (length(log.topics) == 0) { return null }
-    let topic = log.topics[0]
-    if (pool.protocol == "uniswap_v2") {
-        if (not topic.equals_ignore_case(v2_swap_topic)) { return null }
-        return decode_v2(log, pool, cfg)
-    }
-    if (pool.protocol == "uniswap_v3") {
-        if (not topic.equals_ignore_case(v3_swap_topic)) { return null }
-        return decode_v3(log, pool, cfg)
-    }
-    return null
 }
 
 /// Streaming aggregation state for one UTC day's qualifying swaps.
@@ -363,7 +317,7 @@ fn decode_trade(log: Log, cfg: config.AppConfig): ?Trade {
 /// the accumulator compares `(block_number, transaction_index, log_index)`.
 /// `high` and `low` are price extremes, the volumes are sums, and the
 /// `first_*`/`last_*` fields retain the open and close prices and references.
-/// An empty state is created by `empty_trade_accumulator`; a state with
+/// An empty state is created by `TradeAccumulator.empty()`; a state with
 /// `trade_count == 0` has no meaningful prices or references.
 pub let TradeAccumulator = record {
     /// Number of swaps applied so far.
@@ -403,189 +357,181 @@ fn format_date(day: date): string {
     return time.format_rfc3339(time.start_of_day(day)).take(10)
 }
 
-/// Tests whether `trade` sorts before the supplied chain position.
-#[allow(W7911, reason = "chain-order comparison is a decoder ordering helper over Trade fields")]
-fn trade_before(trade: Trade, block: i64, transaction_index: i64, log_index: i64): bool {
-    if (trade.block_number != block) { return trade.block_number < block }
-    if (trade.transaction_index != transaction_index) { return trade.transaction_index < transaction_index }
-    return trade.log_index < log_index
-}
+extend Trade {
+    /// Tests whether this trade sorts before the supplied chain position.
+    fn before(self, block: i64, transaction_index: i64, log_index: i64): bool {
+        if (self.block_number != block) { return self.block_number < block }
+        if (self.transaction_index != transaction_index) { return self.transaction_index < transaction_index }
+        return self.log_index < log_index
+    }
 
-/// Tests whether `trade` sorts after the supplied chain position.
-#[allow(W7911, reason = "chain-order comparison is a decoder ordering helper over Trade fields")]
-fn trade_after(trade: Trade, block: i64, transaction_index: i64, log_index: i64): bool {
-    if (trade.block_number != block) { return trade.block_number > block }
-    if (trade.transaction_index != transaction_index) { return trade.transaction_index > transaction_index }
-    return trade.log_index > log_index
-}
-
-/// Creates the accumulator for the first trade.
-#[allow(W7911, reason = "accumulator initialisation belongs to the streaming fold, not to Trade construction")]
-fn first_trade_accumulator(trade: Trade): TradeAccumulator {
-    return TradeAccumulator {
-        trade_count: 1,
-        high: trade.price,
-        low: trade.price,
-        volume_wbtc: trade.wbtc_amount,
-        volume_usd: trade.quote_amount,
-        first_block: trade.block_number,
-        first_transaction_index: trade.transaction_index,
-        first_log_index: trade.log_index,
-        first_price: trade.price,
-        first_ref: trade.reference,
-        last_block: trade.block_number,
-        last_transaction_index: trade.transaction_index,
-        last_log_index: trade.log_index,
-        last_price: trade.price,
-        last_ref: trade.reference,
+    /// Tests whether this trade sorts after the supplied chain position.
+    fn after(self, block: i64, transaction_index: i64, log_index: i64): bool {
+        if (self.block_number != block) { return self.block_number > block }
+        if (self.transaction_index != transaction_index) { return self.transaction_index > transaction_index }
+        return self.log_index > log_index
     }
 }
 
-/// Folds one trade into a value-semantic accumulator.
-///
-/// # Notes
-///
-/// The first trade initializes every field. Later trades update the price
-/// extremes and volumes, and replace the first/last open/close information only
-/// when the trade sorts before/after the current extreme in chain order. This
-/// makes the result independent of batch order while preserving the true open
-/// and close. The caller must apply each log at most once; repeated logs would
-/// be counted and summed again.
-#[allow(W7911, reason = "the fold is the streaming aggregation algorithm; a TradeAccumulator method would hide the value-semantic fold")]
-fn apply_trade(acc: TradeAccumulator, trade: Trade): TradeAccumulator {
-    if (acc.trade_count == 0) {
-        return first_trade_accumulator(trade)
+pub extend TradeAccumulator {
+    /// Creates the accumulator for the first trade.
+    pub fn from_trade(trade: Trade): TradeAccumulator {
+        return TradeAccumulator {
+            trade_count: 1,
+            high: trade.price,
+            low: trade.price,
+            volume_wbtc: trade.wbtc_amount,
+            volume_usd: trade.quote_amount,
+            first_block: trade.block_number,
+            first_transaction_index: trade.transaction_index,
+            first_log_index: trade.log_index,
+            first_price: trade.price,
+            first_ref: trade.reference,
+            last_block: trade.block_number,
+            last_transaction_index: trade.transaction_index,
+            last_log_index: trade.log_index,
+            last_price: trade.price,
+            last_ref: trade.reference,
+        }
     }
-    mut let high = acc.high
-    if (trade.price > high) { high = trade.price }
-    mut let low = acc.low
-    if (trade.price < low) { low = trade.price }
-    mut let first_block = acc.first_block
-    mut let first_transaction_index = acc.first_transaction_index
-    mut let first_log_index = acc.first_log_index
-    mut let first_price = acc.first_price
-    mut let first_ref = acc.first_ref
-    if (trade_before(trade, first_block, first_transaction_index, first_log_index)) {
-        first_block = trade.block_number
-        first_transaction_index = trade.transaction_index
-        first_log_index = trade.log_index
-        first_price = trade.price
-        first_ref = trade.reference
+
+    /// Folds one trade into a value-semantic accumulator.
+    ///
+    /// # Notes
+    /// The first trade initializes every field. Later trades update the price extremes and volumes,
+    /// and replace the first/last open/close information only when the trade sorts before/after the
+    /// current extreme in chain order. This makes the result independent of batch order while
+    /// preserving the true open and close. The caller must apply each log at most once; repeated
+    /// logs would be counted and summed again.
+    pub fn apply_trade(self, trade: Trade): TradeAccumulator {
+        if (self.trade_count == 0) {
+            return TradeAccumulator.from_trade(trade)
+        }
+        mut let high = self.high
+        if (trade.price > high) { high = trade.price }
+        mut let low = self.low
+        if (trade.price < low) { low = trade.price }
+        mut let first_block = self.first_block
+        mut let first_transaction_index = self.first_transaction_index
+        mut let first_log_index = self.first_log_index
+        mut let first_price = self.first_price
+        mut let first_ref = self.first_ref
+        if (trade.before(first_block, first_transaction_index, first_log_index)) {
+            first_block = trade.block_number
+            first_transaction_index = trade.transaction_index
+            first_log_index = trade.log_index
+            first_price = trade.price
+            first_ref = trade.reference
+        }
+        mut let last_block = self.last_block
+        mut let last_transaction_index = self.last_transaction_index
+        mut let last_log_index = self.last_log_index
+        mut let last_price = self.last_price
+        mut let last_ref = self.last_ref
+        if (trade.after(last_block, last_transaction_index, last_log_index)) {
+            last_block = trade.block_number
+            last_transaction_index = trade.transaction_index
+            last_log_index = trade.log_index
+            last_price = trade.price
+            last_ref = trade.reference
+        }
+        return TradeAccumulator {
+            trade_count: self.trade_count + 1,
+            high: high,
+            low: low,
+            volume_wbtc: self.volume_wbtc + trade.wbtc_amount,
+            volume_usd: self.volume_usd + trade.quote_amount,
+            first_block: first_block,
+            first_transaction_index: first_transaction_index,
+            first_log_index: first_log_index,
+            first_price: first_price,
+            first_ref: first_ref,
+            last_block: last_block,
+            last_transaction_index: last_transaction_index,
+            last_log_index: last_log_index,
+            last_price: last_price,
+            last_ref: last_ref,
+        }
     }
-    mut let last_block = acc.last_block
-    mut let last_transaction_index = acc.last_transaction_index
-    mut let last_log_index = acc.last_log_index
-    mut let last_price = acc.last_price
-    mut let last_ref = acc.last_ref
-    if (trade_after(trade, last_block, last_transaction_index, last_log_index)) {
-        last_block = trade.block_number
-        last_transaction_index = trade.transaction_index
-        last_log_index = trade.log_index
-        last_price = trade.price
-        last_ref = trade.reference
+
+    /// Creates an accumulator with no trades.
+    ///
+    /// # Notes
+    /// All numeric fields are zero and the reference strings are empty. The sentinel
+    /// `trade_count == 0` is the only test used to decide emptiness.
+    pub fn empty(): TradeAccumulator {
+        return TradeAccumulator {
+            trade_count: 0,
+            high: 0.0,
+            low: 0.0,
+            volume_wbtc: 0.0,
+            volume_usd: 0.0,
+            first_block: 0,
+            first_transaction_index: 0,
+            first_log_index: 0,
+            first_price: 0.0,
+            first_ref: "",
+            last_block: 0,
+            last_transaction_index: 0,
+            last_log_index: 0,
+            last_price: 0.0,
+            last_ref: "",
+        }
     }
-    return TradeAccumulator {
-        trade_count: acc.trade_count + 1,
-        high: high,
-        low: low,
-        volume_wbtc: acc.volume_wbtc + trade.wbtc_amount,
-        volume_usd: acc.volume_usd + trade.quote_amount,
-        first_block: first_block,
-        first_transaction_index: first_transaction_index,
-        first_log_index: first_log_index,
-        first_price: first_price,
-        first_ref: first_ref,
-        last_block: last_block,
-        last_transaction_index: last_transaction_index,
-        last_log_index: last_log_index,
-        last_price: last_price,
-        last_ref: last_ref,
+
+    /// Decodes one log and folds it into the accumulator.
+    ///
+    /// # Notes
+    /// Non-qualifying logs leave the accumulator unchanged. The log is expected to be passed once;
+    /// the function does not deduplicate.
+    pub fn apply_log(self, entry: Log, cfg: config.AppConfig): TradeAccumulator {
+        let trade = entry.decode(cfg)
+        if (trade is null) { return self }
+        return self.apply_trade(trade)
+    }
+
+    /// Builds the final candle from an accumulator.
+    ///
+    /// # Notes
+    /// Returns null when no qualifying trade was applied. Otherwise open and close come from the
+    /// chain-order first and last trades, high and low from the price extremes, `vwap` is
+    /// `volume_usd / volume_wbtc` at 18 decimal places, and the provenance records the source
+    /// partition and the configured dataset and algorithm versions. The `day` argument is the
+    /// candle's UTC date.
+    pub fn to_candle(self, day: date, cfg: config.AppConfig): ?candles.Candle {
+        if (self.trade_count == 0) { return null }
+        return candles.Candle {
+            date: day,
+            open: self.first_price,
+            high: self.high,
+            low: self.low,
+            close: self.last_price,
+            volume_wbtc: self.volume_wbtc,
+            volume_usd: self.volume_usd,
+            vwap: self.volume_usd.divide(self.volume_wbtc, 18),
+            trade_count: self.trade_count,
+            first_trade_ref: self.first_ref,
+            last_trade_ref: self.last_ref,
+            source_partition: cfg.source.prefix + "/logs/date=" + format_date(day),
+            source_version: cfg.source.version,
+            algorithm_version: cfg.algorithm_version,
+        }
     }
 }
 
-/// Creates an accumulator with no trades.
-///
-/// # Notes
-///
-/// All numeric fields are zero and the reference strings are empty. The
-/// sentinel `trade_count == 0` is the only test used to decide emptiness.
-#[allow(W7911, reason = "the sentinel state is the streaming pipeline entry, not a TradeAccumulator constructor")]
-pub fn empty_trade_accumulator(): TradeAccumulator {
-    return TradeAccumulator {
-        trade_count: 0,
-        high: 0.0,
-        low: 0.0,
-        volume_wbtc: 0.0,
-        volume_usd: 0.0,
-        first_block: 0,
-        first_transaction_index: 0,
-        first_log_index: 0,
-        first_price: 0.0,
-        first_ref: "",
-        last_block: 0,
-        last_transaction_index: 0,
-        last_log_index: 0,
-        last_price: 0.0,
-        last_ref: "",
+pub extend candles.Candle {
+    /// Builds a UTC daily candle from the supplied logs.
+    ///
+    /// # Notes
+    /// `day` is an ISO date string interpreted at UTC midnight. The logs may be in any order; the
+    /// accumulator resolves open and close by chain order. Returns null when no log qualifies as a
+    /// swap.
+    pub fn for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles.Candle {
+        mut let acc = TradeAccumulator.empty()
+        for (log in logs) {
+            acc = acc.apply_log(log, cfg)
+        }
+        let day_date = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
+        return acc.to_candle(day_date, cfg)
     }
-}
-
-/// Decodes one log and folds it into the accumulator.
-///
-/// # Notes
-///
-/// Non-qualifying logs leave the accumulator unchanged. The log is expected to
-/// be passed once; the function does not deduplicate.
-#[allow(W7911, reason = "log application composes decode and fold; keep it as the pipeline boundary")]
-pub fn apply_log(acc: TradeAccumulator, log: Log, cfg: config.AppConfig): TradeAccumulator {
-    let trade = decode_trade(log, cfg)
-    if (trade is null) { return acc }
-    return apply_trade(acc, trade)
-}
-
-/// Builds the final candle from an accumulator.
-///
-/// # Notes
-///
-/// Returns null when no qualifying trade was applied. Otherwise open and close
-/// come from the chain-order first and last trades, high and low from the price
-/// extremes, `vwap` is `volume_usd / volume_wbtc` at 18 decimal places, and the
-/// provenance records the source partition and the configured dataset and
-/// algorithm versions. The `day` argument is the candle's UTC date.
-#[allow(W7911, reason = "candle assembly consumes the pipeline state and configuration; a Candle factory would couple Candle to the decoder")]
-pub fn accumulator_candle(acc: TradeAccumulator, day: date, cfg: config.AppConfig): ?candles.Candle {
-    if (acc.trade_count == 0) { return null }
-    return candles.Candle {
-        date: day,
-        open: acc.first_price,
-        high: acc.high,
-        low: acc.low,
-        close: acc.last_price,
-        volume_wbtc: acc.volume_wbtc,
-        volume_usd: acc.volume_usd,
-        vwap: acc.volume_usd.divide(acc.volume_wbtc, 18),
-        trade_count: acc.trade_count,
-        first_trade_ref: acc.first_ref,
-        last_trade_ref: acc.last_ref,
-        source_partition: cfg.source.prefix + "/logs/date=" + format_date(day),
-        source_version: cfg.source.version,
-        algorithm_version: cfg.algorithm_version,
-    }
-}
-
-/// Builds a UTC daily candle from the supplied logs.
-///
-/// # Notes
-///
-/// `day` is an ISO date string interpreted at UTC midnight. The logs may be in
-/// any order; the accumulator resolves open and close by chain order. Returns
-/// null when no log qualifies as a swap.
-#[allow(W7911, reason = "the day helper applies the whole streaming fold; a Candle factory would hide that pipeline")]
-pub fn candle_for_day(day: string, logs: [Log], cfg: config.AppConfig): ?candles.Candle {
-    mut let acc = empty_trade_accumulator()
-    for (log in logs) {
-        acc = apply_log(acc, log, cfg)
-    }
-    let day_date = time.date_of(time.parse_rfc3339(day + "T00:00:00Z"))
-    return accumulator_candle(acc, day_date, cfg)
 }

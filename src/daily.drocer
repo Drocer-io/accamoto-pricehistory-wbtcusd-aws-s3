@@ -76,7 +76,7 @@ fn parse_count(value: ?string): i64 {
 #[write]
 #[external]
 job daily_update(target: ?date = null) {
-    let cfg = try config.load_config()
+    let cfg = try config.AppConfig.load()
     let window = cfg.correction_window_days
     let failures_before = parse_count(checkpoint.get("failures"))
     mut let end = previous_utc_day()
@@ -88,9 +88,9 @@ job daily_update(target: ?date = null) {
     mut let unavailable = 0
     while (current <= end) {
         progress("daily", completed, total, iso_date(current))
-        let outcome = source.ingest_day(current, cfg)
+        let outcome = source.DayResult.ingest_day(current, cfg)
         if (outcome.available) {
-            let candle = uniswap.accumulator_candle(outcome.acc, current, cfg)
+            let candle = outcome.acc.to_candle(current, cfg)
             if (candle is not null) {
                 let _ = candle.upsert()
             }

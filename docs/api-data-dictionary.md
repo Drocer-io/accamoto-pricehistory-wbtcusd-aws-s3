@@ -79,7 +79,7 @@ ordering use block number, transaction index, then log index.
 - The `TradeAccumulator` is incrementally applied in batch order. It keeps the first/last order keys
   and prices, high/low, volumes and trade count. It is not serialized into the backfill checkpoint;
   the backfill checkpoint is a date cursor.
-- `accumulator_candle` emits a candle only when at least one trade was applied.
+- `TradeAccumulator.to_candle` emits a candle only when at least one trade was applied.
 
 ## Export JSON
 

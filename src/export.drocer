@@ -76,25 +76,24 @@ fn gap_dates(rows: [candles.Candle]): [date] {
     return gaps
 }
 
-/// Renders one candle as a JSON object.
-///
-/// # Notes
-///
-/// `precision` is the number of decimal places for price, volume and VWAP
-/// fields. Provenance fields (`first_trade_ref`, `last_trade_ref`,
-/// `source_partition`, versions) are not part of the export object; they remain
-/// in the candle table.
-#[allow(W7911, reason = "the export formatter is a pure projection of the candle document, not a Candle behaviour")]
-fn candle_json(row: candles.Candle, precision: i64): string {
-    let date_text = format_date(row.date)
-    let open = text.format_decimal(row.open, precision)
-    let high = text.format_decimal(row.high, precision)
-    let low = text.format_decimal(row.low, precision)
-    let close = text.format_decimal(row.close, precision)
-    let volume_wbtc = text.format_decimal(row.volume_wbtc, precision)
-    let volume_usd = text.format_decimal(row.volume_usd, precision)
-    let vwap = text.format_decimal(row.vwap, precision)
-    return "{{\"date\":\"{date_text}\",\"open\":{open},\"high\":{high},\"low\":{low},\"close\":{close},\"volume_wbtc\":{volume_wbtc},\"volume_usd\":{volume_usd},\"vwap\":{vwap},\"trade_count\":{row.trade_count}}}"
+extend candles.Candle {
+    /// Renders one candle as a JSON object.
+    ///
+    /// # Notes
+    /// `precision` is the number of decimal places for price, volume and VWAP fields. Provenance
+    /// fields (`first_trade_ref`, `last_trade_ref`, `source_partition`, versions) are not part of
+    /// the export object; they remain in the candle table.
+    fn to_json(self, precision: i64): string {
+        let date_text = format_date(self.date)
+        let open = text.format_decimal(self.open, precision)
+        let high = text.format_decimal(self.high, precision)
+        let low = text.format_decimal(self.low, precision)
+        let close = text.format_decimal(self.close, precision)
+        let volume_wbtc = text.format_decimal(self.volume_wbtc, precision)
+        let volume_usd = text.format_decimal(self.volume_usd, precision)
+        let vwap = text.format_decimal(self.vwap, precision)
+        return "{{\"date\":\"{date_text}\",\"open\":{open},\"high\":{high},\"low\":{low},\"close\":{close},\"volume_wbtc\":{volume_wbtc},\"volume_usd\":{volume_usd},\"vwap\":{vwap},\"trade_count\":{self.trade_count}}}"
+    }
 }
 
 /// Renders the complete export document from a pre-selected candle list.
@@ -122,7 +121,7 @@ pub fn render_json(rows: [candles.Candle], from_day: ?date, to_day: ?date, gener
     }
     mut let candle_parts = []
     for (row in selected) {
-        candle_parts.push(candle_json(row, cfg.json_precision))
+        candle_parts.push(row.to_json(cfg.json_precision))
     }
     let gaps_json = text.join(gap_parts, ",")
     let candles_json = text.join(candle_parts, ",")

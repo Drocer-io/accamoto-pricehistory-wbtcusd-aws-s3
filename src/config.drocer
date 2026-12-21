@@ -12,6 +12,7 @@
 //! Dates are ISO `YYYY-MM-DD` strings interpreted as UTC.
 
 let files = @import("std/fs")
+let std_text = @import("std/text")
 
 /// A token referenced by one or more configured pools.
 #[derive(Json)]
@@ -135,17 +136,75 @@ pub extend AppConfig {
         return json.decode(text, AppConfig)
     }
 
-}
+    /// Loads and decodes `config.json` from the working directory.
+    ///
+    /// # Notes
+    /// The read uses the filesystem host and requires the `fs` grant. Project runs default the read
+    /// root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` still controls
+    /// scripts, tests and extra roots.
+    #[external]
+    pub fn load(): files.FsError ! AppConfig {
+        let text = files.read_text("config.json") catch {
+            err -> return err
+        }
+        return AppConfig.parse(text)
+    }
 
-/// Loads and decodes `config.json` from the working directory.
-///
-/// # Notes
-/// The read uses the filesystem host and requires the `fs` grant. Project runs default the read
-/// root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` still controls
-/// scripts, tests and extra roots.
-#[external]
-#[allow(W7911, reason = "configuration load is the granted host entry paired with parse; a static load method cannot use try in this build")]
-pub fn load_config(): files.FsError ! AppConfig {
-    let text = try files.read_text("config.json")
-    return AppConfig.parse(text)
+    /// The source root for the configured dataset.
+    ///
+    /// # Notes
+    /// The configuration prefix already includes the dataset path (`v1.0/eth`); `logs` is the table
+    /// being read.
+    pub fn source_url(self): string {
+        return "s3://" + self.source.bucket + "/" + self.source.prefix + "/logs"
+    }
+
+    /// Finds a configured pool by its contract address.
+    ///
+    /// # Notes
+    /// Address comparison is case-insensitive. Returns null for an unknown address.
+    pub fn find_pool(self, address: string): ?Pool {
+        for (pool in self.pools) {
+            if (pool.address.equals_ignore_case(address)) {
+                return pool
+            }
+        }
+        return null
+    }
+
+    /// Tests whether an address is one of the configured pools.
+    ///
+    /// # Notes
+    /// Ethereum addresses are compared case-insensitively; checksum casing is not significant here.
+    pub fn is_pool(self, address: string): bool {
+        return self.find_pool(address) is not null
+    }
+
+    /// Finds the configured WBTC token by symbol.
+    ///
+    /// # Notes
+    /// The symbol comparison is exact (`WBTC`), not case-insensitive. Returns null when the
+    /// configuration has no WBTC token.
+    pub fn wbtc_token(self): ?Token {
+        for (token in self.tokens) {
+            if (token.symbol == "WBTC") {
+                return token
+            }
+        }
+        return null
+    }
+
+    /// Returns the configured decimal precision for a token address.
+    ///
+    /// # Notes
+    /// Address comparison is case-insensitive. An unknown token returns 0, which the trade builder
+    /// treats as unusable rather than assuming a precision.
+    pub fn token_decimals(self, address: string): i64 {
+        for (token in self.tokens) {
+            if (token.address.equals_ignore_case(address)) {
+                return token.decimals
+            }
+        }
+        return 0
+    }
 }
