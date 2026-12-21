@@ -203,8 +203,11 @@ bash tests/integration/source_fixture.sh
 ```
 
 The [strict CI workflow](.github/workflows/drocer-strict.yml) runs `check --strict` and
-`lint --profile strict` over `src`, `tests` and `seeds`. The fixture check is local and uses the
-checked-in Parquet object. The real-date sample and its manual cross-check are in
+`lint --profile strict` over `src`, `tests` and `seeds`, the full `drocer test` suite and
+`tests/integration/source_fixture.sh` on pull requests and pushes to `upstream`, `nightly` and
+`stable`. The [generated Drocer workflow](.github/workflows/drocer.yml) additionally produces
+coverage, SARIF diagnostics and a review on pull requests. The fixture check uses the checked-in
+Parquet object. The real-date sample and its manual cross-check are in
 [docs/golden-sample.md](docs/golden-sample.md).
 
 ### Repository layout
@@ -227,7 +230,7 @@ tests/              unit tests, Parquet fixture and integration scripts
 ops/                systemd units and alert script
 docs/               runbook, API/data dictionary and golden sample
 migrations/         schema migrations when needed
-.github/            strict CI workflow
+.github/            CI workflows
 ```
 
 ### Documentation

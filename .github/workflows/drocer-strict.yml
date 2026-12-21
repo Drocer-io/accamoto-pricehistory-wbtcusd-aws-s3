@@ -2,10 +2,20 @@ name: Drocer strict checks
 
 on:
   pull_request:
+  push:
+    branches:
+      - upstream
+      - nightly
+      - stable
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   strict:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: drocer-dev/setup-drocer@v1
@@ -23,3 +33,8 @@ jobs:
           while IFS= read -r -d '' file; do
             drocer lint --profile strict "$file"
           done < <(find src tests seeds -name '*.drocer' -print0)
+      - name: Run the full test suite
+        run: drocer test
+      - name: Check the local Parquet fixture
+        shell: bash
+        run: bash tests/integration/source_fixture.sh
