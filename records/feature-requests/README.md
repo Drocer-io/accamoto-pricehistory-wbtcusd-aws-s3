@@ -1,4 +1,4 @@
-# Drocer feature requests for #0002
+# Feature-request archive for #0002
 
 The project agent raises these requests to the human operator for the Drocer developer team, as
 required by standing order SO-0001.

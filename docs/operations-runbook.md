@@ -1,15 +1,14 @@
 # Operations runbook
 
-This runbook covers the single always-on host deployment of batch `#0002`: setup, the initial
-backfill, the daily update, the systemd timer, failure handling, the table-namespace migration and
-the export. Commands run from the repository root. The Drocer binary must be the 21 December 2026
-build with the #4410–#4422 changes and the follow-up extension-method and read-only project-run
-fixes; check with `drocer info capabilities --json`, not the version banner.
+This runbook covers the single-host deployment of the WBTC/USD series: prerequisites, first start,
+the historical backfill, the daily update, the systemd timer, failure handling and the JSON export.
+Commands run from the repository root. The examples use `/opt/accamoto-pricehistory-wbtcusd-aws-s3`
+as the checkout and `/var/lib/wbtc-ohlc` as the data directory; adjust the paths to the host.
 
 ## Prerequisites
 
 - A persistent data directory, for example `/var/lib/wbtc-ohlc`.
-- A Drocer production profile in `drocer.toml`:
+- A production profile in `drocer.toml`:
 
   ```toml
   [data.profiles.prod]
@@ -18,15 +17,15 @@ fixes; check with `drocer info capabilities --json`, not the version banner.
   ```
 
 - `DROCER_DATA` pointing at that directory.
-- The systemd `WorkingDirectory` is the project checkout. Project runs default the read root to that
-  canonical current directory; set `DROCER_FS_READ_ROOTS` only when extra roots are needed.
-- `DROCER_FS_WRITE_ROOTS` containing the checkout only if `export-wbtc-ohlc --out` is used.
+- The systemd `WorkingDirectory` set to the project checkout. The jobs read `config.json` from that
+  directory.
+- `DROCER_FS_WRITE_ROOTS` containing the target directory only if `export-wbtc-ohlc --out` is used.
 - Network access to the public `aws-public-blockchain` S3 bucket in `us-east-2`. No credentials are
   used or required.
 - A secret `WBTCO_ALERT_WEBHOOK` in `/etc/wbtc-ohlc.env` if webhook alerts are wanted.
+- Drocer 0.10.0 preview or later on the host.
 
-The project source is readable at `/opt/accamoto-pricehistory-wbtcusd-aws-s3` in the unit examples;
-adjust all paths to the host.
+The deployment units in `ops/` use the production profile and run from this checkout.
 
 ## First start
 
@@ -39,11 +38,10 @@ done
 drocer test
 ```
 
-The backfill and the daily job both need `--grant fs,net`. The export needs `--grant fs,net`: `fs`
-for the configuration read and any `--out` target, and `net` for the project table read through the
-object-store host.
+The backfill and daily job both need `--grant fs,net`: `fs` for the configuration and local files,
+and `net` for S3 and the project store. The export needs both grants for the same reasons.
 
-## Initial historical backfill
+## Historical backfill
 
 ```sh
 export DROCER_DATA=/var/lib/wbtc-ohlc
@@ -53,7 +51,7 @@ drocer --profile prod run backfill --grant fs,net
 The job starts at `backfill_start_date` from `config.json` (2020-05-01), which is the lower bound
 for finding the earliest qualifying trade, and ends at the previous UTC day. It processes one UTC
 date at a time and skips dates with no qualifying swaps. Progress is written to the log stream with
-the current date, percent, elapsed, rate and ETA; for example:
+the current date, percent, elapsed time, rate and ETA; for example:
 
 ```text
 backfill: 40% (940/2349) item=2026-01-01 elapsed=12.0s rate=78.3/day eta=18.0s
@@ -91,8 +89,8 @@ leaves that day without a new candle; the job logs a warning and returns. Its ch
 panics, which makes the systemd service fail and run `wbtc-ohlc-alert.service`. A fully successful
 run resets the counter to zero.
 
-The 7-day window is the project's correction policy. It re-reads S3 rather than patching candles in
-place from a price feed.
+The seven-day window is the project's correction policy. It re-reads S3 rather than patching
+candles in place from a price feed.
 
 ## systemd installation
 
@@ -108,12 +106,15 @@ sudo systemctl enable --now wbtc-ohlc-daily.timer
 systemctl list-timers wbtc-ohlc-daily.timer
 ```
 
-The timer uses `OnCalendar=*-*-* 02:00:00 Europe/Berlin` and `Persistent=true`. The installed Drocer
-scheduler is UTC-only and is not used for this schedule. At 02:00 Europe/Berlin the previous UTC day
-is complete, so the default target is correct in both CET and CEST. The spring-forward day has no
-02:00 local time; `Persistent=true` catches the missed run after the clock change. `systemd-analyze
-calendar '*-*-* 02:00:00 Europe/Berlin'` validates the expression on a Linux host; the project was
-authored on a macOS host where that tool is unavailable.
+The timer uses `OnCalendar=*-*-* 02:00:00 Europe/Berlin` and `Persistent=true`. The timer is the
+deployment's only scheduler; the jobs themselves target UTC days. At 02:00 Europe/Berlin the previous
+UTC day is complete, so the default target is correct in both CET and CEST. The spring-forward day
+has no 02:00 local time; `Persistent=true` catches the missed run after the clock change. Validate the
+expression on the Linux host:
+
+```sh
+systemd-analyze calendar '*-*-* 02:00:00 Europe/Berlin'
+```
 
 The units grant `fs` (configuration) and `net` (S3 and the project store). The alert hook runs only
 after a failed service run. It writes through `logger` and posts to `WBTCO_ALERT_WEBHOOK` when that
@@ -130,53 +131,16 @@ drocer show run daily_update --data "$DROCER_DATA"
 
 ## Failure handling
 
-- **Source unavailable / missing object / Parquet or S3 IO error.** The day is not completed. The
-  daily job logs and counts the failure; the backfill stops. Rerun later. Check the S3 date prefix and
-  the `journalctl` output. Object-store failures are `FsError` with the original `E7302` in
-  `original_code`; Parquet failures are `ParquetError` with the original `E7101`.
+- **Source unavailable, missing object, or Parquet/S3 error.** The day is not completed. The daily
+  job logs and counts the failure; the backfill stops. Rerun later. Check the S3 date prefix and the
+  `journalctl` output; object-store and Parquet errors carry the operation, path and original cause.
 - **A date with no qualifying swaps.** It gets no candle row. That is normal for early dates and for
   days with no WBTC/stablecoin v2/v3 swap; the exporter reports the date in `gaps` only if it lies
   between two selected candles.
 - **A failed export.** `--out` uses an atomic replacement; a failure leaves the previous destination
-  in place. A missing grant is `E1201`; the export needs both `fs` and `net`. A refused or confined
-  write is raw `E7101` with the `fs.*` operation, target and cause in its message.
+  in place. The export needs both grants. A refused or confined write reports the target and cause.
 - **A failed job after a checkpoint.** Resume by re-running; `--restart` is the only way to clear the
   job cursor and start the backfill over.
-- **A namespace warning W8610.** The store contains an old root-module phantom table. Follow the
-  migration below.
-
-## Table namespace migration
-
-Drocer 0.7.0.preview before the #4406 fix wrote root-package tables under `src.<table>` from source
-modules while seeds and tests used `<package>.<table>`. The current build writes
-`wbtc_price_history.candle` everywhere. A store written by the pre-fix build may contain
-`src.candle`.
-
-```sh
-drocer plan namespaces --data "$DROCER_DATA" --json
-```
-
-If the plan reports a rename `src.candle` to `wbtc_price_history.candle`, add a migration module
-under `migrations/`:
-
-```drocer
-// migrations/0001_merge_src_candle.drocer
-let steps = [rename_table("src.candle", "wbtc_price_history.candle")]
-```
-
-Then make a backup and apply it. In this build `drocer backup --to` writes a directory while
-`drocer apply migration --backup` requires a regular file; archive the backup directory and pass
-the archive:
-
-```sh
-drocer backup --to "$DROCER_DATA/backups/pre-namespace"
-tar -czf "$DROCER_DATA/backups/pre-namespace.tar.gz" -C "$DROCER_DATA/backups" pre-namespace
-drocer apply migration --data "$DROCER_DATA" --backup "$DROCER_DATA/backups/pre-namespace.tar.gz"
-drocer list tables --data "$DROCER_DATA"
-```
-
-A merge into an existing target skips identical overlapping rows and refuses differing duplicate
-keys before changing anything. Apply is idempotent. Verify the table name with `drocer list tables`.
 
 ## JSON export
 
@@ -192,24 +156,15 @@ The command reads `config.json` for the metadata and the candle table for the da
 it prints the document to stdout. With `--out` the same document is written atomically and is also
 returned on stdout. Values are 8-decimal JSON numbers; dates are ISO. The `generatedAt` field uses the
 host clock. The format is the stable export contract; see the [API/data dictionary](api-data-dictionary.md).
+
 Because the command is read-only, it reads a committed snapshot and can run while a backfill holds
 the store; writes remain exclusive.
 
-## Upgrades and known limits
+## Operational limits
 
-Feature request 0007 was resolved by Drocer 0.9.0 (#4407): Parquet shapes are retained across
-imports, row and batch types are typed, and both job forms see module imports and support `try` and
-`progress`. The project now uses `std/parquet` in `src/source.drocer`; the earlier local wrapper has
-been removed. Named time zones are not in Drocer; systemd owns Europe/Berlin.
-
-The first-slice reader still has no filters or predicate pushdown. The S3 range-window fix is
-accepted: the direct seven-day daily run for 2020-07-01 completed and matched the local golden
-sample. Named jobs now stream stderr live, so the backfill and daily progress and their ETA are
-visible in the journal; read-only inspection (`list tables`, `show table`, `plan namespaces`) can
-run while a writer holds the data directory. Read-only project `run` entries now use the same
-committed snapshot, so the export can run during a backfill; its table read still needs
-`--grant net`. Feature requests 0013 and 0014 are resolved. Both `date.add_days` and
-`decimal.power_of_ten` execute, and extension-registering imports count as uses, so the project has
-no `W7906` allowance. Writes still need the writer stopped. Project runs default the read root to
-the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` wins and is not extended. Use
-relative filesystem targets and an explicit `DROCER_FS_WRITE_ROOTS` for writes.
+- Only the ten configured pools and their WBTC/stablecoin pairs contribute.
+- Candle days are UTC. The systemd timer owns the Europe/Berlin schedule.
+- The source reader has no filters or predicate pushdown; it projects the eight required columns.
+- The backfill cursor is date-level. An interrupted date is processed again in full.
+- The daily correction window re-reads seven UTC days; the table has no per-candle revision history.
+- The export reads a committed snapshot while a backfill is active; writes remain exclusive.

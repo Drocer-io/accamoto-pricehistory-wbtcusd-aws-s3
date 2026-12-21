@@ -1,9 +1,12 @@
-# Real-date sample and manual cross-check
+# Golden sample and manual cross-check
+
+This document records a worked date from the public source and the candle produced by the project.
+It is a verification aid, not production data.
 
 ## Source objects
 
-Two AWS Public Blockchain Data Ethereum `logs` objects were downloaded and scanned with the project's
-`std/parquet` shape and decoder:
+Two AWS Public Blockchain Data Ethereum `logs` objects were downloaded and scanned with the
+project's reader:
 
 - `2020-05-05`: `s3://aws-public-blockchain/v1.0/eth/logs/date=2020-05-05/`, 114,915,774 bytes,
   951,493 rows. A local scan found 0 logs at the ten configured pool addresses, so this date produces
@@ -13,7 +16,7 @@ Two AWS Public Blockchain Data Ethereum `logs` objects were downloaded and scann
   candle below.
 
 Both objects have eleven nullable columns, Snappy compression, `topics` as a nullable list of
-nullable strings and `date` as UTF-8 string. The project reads the eight columns it needs.
+nullable strings and `date` as a UTF-8 string. The project reads the eight columns it needs.
 
 ## Golden candle (2020-07-01)
 
@@ -39,21 +42,18 @@ high and equals `volume_usd / volume_wbtc` (155.43281400 / 0.01681201 = 9245.343
 row also carries the source partition, dataset version, algorithm version and first/last trade
 references in `wbtc_price_history.candle`.
 
-## Direct S3 validation
+## Direct S3 check
 
-The earlier daily E7101 was the unset `DROCER_FS_READ_ROOTS` while reading `config.json`, not the S3
-read; Drocer 0.10.0's detailed error made that explicit. With the read root set and the 0.10.0 S3
-range-window fix, the daily job ran directly against S3 for target 2020-07-01:
+The daily job was also run directly against S3 for the seven-day window 2020-06-25 through
+2020-07-01:
 
 ```text
 daily: 100% (7/7) item=2020-07-01 elapsed=764.9s rate=0.0/s eta=0.0s
 daily: ok
 ```
 
-The seven-day window 2020-06-25..2020-07-01 completed and the export produced the same 2020-07-01
-candle shown above. The S3 projected read is therefore accepted; the local `golden_sample` job stays
-as a verification helper. The full historical backfill uses the same reader and is an operational
-run.
+The window completed and the export produced the same 2020-07-01 candle shown above. The local
+`golden_sample` job remains a verification helper; production uses the daily and backfill jobs.
 
 ## Manual external cross-check
 
@@ -65,9 +65,3 @@ show BTC/WBTC around that level in early July 2020. The golden candle's low/high
 not an exact match: the project's price is the set of qualifying Uniswap v2/v3 WBTC/stablecoin
 trades, not a CEX-aggregate close. The 2020-05-05 no-trade result is consistent with the configured
 Uniswap pools not being active in the source partition.
-
-## Verification status
-
-Feature request 0008 is accepted. The direct daily/backfill path against S3 has been run and the
-2020-07-01 candle matched. The `golden_sample` job remains a verification helper, not the production
-path.

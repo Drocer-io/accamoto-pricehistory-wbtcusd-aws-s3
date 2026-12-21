@@ -165,7 +165,7 @@ Update current operational text that names raw codes:
   `original_code` context.
 - `docs/operations-runbook.md` line around 207 and `README.md` line around 187 discuss old E7101/read
   root failures. Reword for `FsError` and, separately, the #4422 read-root default.
-- Historical files under `docs/feature-requests/` may retain the old codes as historical evidence.
+- Historical files under `records/feature-requests/` may retain the old codes as historical evidence.
   Do not rewrite request bodies silently; add resolution notes where appropriate.
 
 The #4411 card explicitly says the Accamoto `list_log_files`, `log_files` and `local_log_files`
@@ -284,7 +284,7 @@ keep their singular objects: `show table`, `create table`, `db list`, `table lis
 - Change `drocer list table` to `drocer list tables` in
   `docs/operations-runbook.md` (the two namespace-migration instructions around lines 176 and 180).
 - No target source calls `drocer list` directly.
-- `docs/feature-requests/0003`, `0006` and `0011` use the old singular examples as historical
+- `records/feature-requests/0003`, `0006` and `0011` use the old singular examples as historical
   evidence. Prefer adding a resolution note or updating the current docs rather than rewriting the
   historical request text.
 
@@ -376,8 +376,8 @@ captured-help behavior, and panics still show preceding stderr.
 - `tests/integration/source_fixture.sh` captures `2>&1` and still checks the progress item text; the
   live streaming does not change that assertion. It may be updated to assert streaming separately if
   desired.
-- Feature request 0010 (`docs/feature-requests/0010-live-progress-stderr.md`) is resolved by this
-  batch. Update `docs/feature-requests/README.md` and `RESOLUTION.md`; keep the request body as
+- Feature request 0010 (`records/feature-requests/0010-live-progress-stderr.md`) is resolved by this
+  batch. Update `records/feature-requests/README.md` and `RESOLUTION.md`; keep the request body as
   history.
 
 ## 10. #4418 — read-only access while a writer holds the data directory
@@ -476,7 +476,7 @@ service with no working directory; systemd's `WorkingDirectory` is what supplies
 | `seeds/export_candles.drocer` | Seed docs; update `append_candle` calls if converted |
 | `docs/operations-runbook.md` | Plural list commands; named errors; read-root default; read-only investigation; version baseline |
 | `docs/golden-sample.md` | Read-root default note; keep explicit `/tmp` root example |
-| `docs/feature-requests/README.md`, `RESOLUTION.md` | Resolve 0010, 0011, 0012; add #4411/#4412 follow-up notes |
+| `records/feature-requests/README.md`, `RESOLUTION.md` | Resolve 0010, 0011, 0012; add #4411/#4412 follow-up notes |
 | `README.md` | New build requirement; read-root examples; error names; feature-request status |
 | `AGENTS.md`, `llms.txt` | New docs/object-style guidance; preserve project notes |
 | `.github/workflows/drocer.yml` | Check/lint all maintained `.drocer` files; ensure new binary |

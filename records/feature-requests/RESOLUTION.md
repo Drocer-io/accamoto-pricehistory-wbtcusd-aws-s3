@@ -37,7 +37,7 @@ implemented in another language under SO-0001.
 
 - The AWS public-bucket integration test is env-gated; offline tests use the checked-in synthetic
   `logs.parquet` fixture.
-- The real-date sample is recorded in [docs/golden-sample.md](../golden-sample.md).
+- The real-date sample is recorded in [docs/golden-sample.md](../../docs/golden-sample.md).
 - Time zones are UTC-only in Drocer; Europe/Berlin is owned by the systemd timer.
 
 ## Later requests 0008 and 0009
