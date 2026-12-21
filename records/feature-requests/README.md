@@ -25,15 +25,15 @@ required by standing order SO-0001.
 | [0018-inline-tests-in-imported-modules.md](0018-inline-tests-in-imported-modules.md) | Clean inline unit tests in modules imported by production code | Open; forces tests to `tests/` and public API exposure |
 | [0019-escaped-backslash-string-lint.md](0019-escaped-backslash-string-lint.md) | Strict lint loses a string boundary after an escaped trailing backslash | Open bug |
 | [0020-unicode-string-escapes.md](0020-unicode-string-escapes.md) | Documented `\uXXXX` string escapes are rejected | Open bug |
-| [0021-global-options-before-run-progress.md](0021-global-options-before-run-progress.md) | Named-job live progress is lost when a global option precedes `run` | Open regression |
+| [0021-terminal-progress-visibility.md](0021-terminal-progress-visibility.md) | Job progress must remain visible on the terminal for every named-job invocation | Open; currently hidden by an invocation-path regression |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0
 (batch #4407): the project now uses `std/parquet`, imported Parquet shape markers and direct job
 imports/`try`/`progress`. Request 0008 is accepted and request 0009 is retracted. Requests 0010–0014
 are resolved in the 21 December 2026 build. Requests 0015–0020 are open and were raised while
-building the native test suite on 2026-12-21. Request 0021 is open; it is a live-progress regression
-observed on the updated binary.
+building the native test suite on 2026-12-21. Request 0021 is open; it requests terminal-visible job progress
+and records the regression observed on the updated binary.
 
 Evidence for the current state was taken with the installed `drocer 0.10.0.preview` (build
 `20261128-0`) on 2026-12-21; the version banner does not identify the new build reliably.
