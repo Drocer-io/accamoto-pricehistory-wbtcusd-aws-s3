@@ -1,0 +1,92 @@
+schema = 1
+outputs = [{ path = "README.md", format = "markdown" }, { path = "docs", format = "markdown" }]
+id = "accamoto/repository-docs"
+version = "1.0.0"
+description = "Audit and author GitHub READMEs and linked repository documentation with verified reader journeys."
+tags = ["documentation", "readme", "github"]
+project_types = ["documentation"]
+languages = []
+frameworks = []
+required_for_handover = false
+
+[source]
+type = "local"
+path = "."
+
+[[prompts]]
+id = "overview"
+title = "Choose the job"
+purpose = "Select audit, authoring or maintenance"
+path = "prompts/0-overview.md"
+
+[[prompts]]
+id = "inventory"
+title = "Establish ground truth"
+purpose = "Check sources and identify a safe task"
+path = "prompts/1-inventory.md"
+
+[[prompts]]
+id = "map"
+title = "Assign one home per fact"
+purpose = "Route readers to canonical pages"
+path = "prompts/2-map.md"
+
+[[prompts]]
+id = "write"
+title = "Write the first successful session"
+purpose = "Write a verifiable quickstart"
+path = "prompts/3-write.md"
+
+[[prompts]]
+id = "expand"
+title = "Write the supporting documents"
+purpose = "Complete the supporting guides"
+path = "prompts/4-expand.md"
+
+[[prompts]]
+id = "present"
+title = "Review the rendered page"
+purpose = "Review hierarchy and accessibility"
+path = "prompts/5-present.md"
+
+[[prompts]]
+id = "verify"
+title = "Test what readers will do"
+purpose = "Check commands, contracts and navigation"
+path = "prompts/6-verify.md"
+
+[[prompts]]
+id = "handover"
+title = "Return the result"
+purpose = "Report changes, evidence and gaps"
+path = "prompts/7-handover.md"
+
+[[references]]
+title = "Nine README case studies"
+path = "references/STUDY.md"
+source = "Original Accamoto documentation artefact. Upstream links in STUDY.md."
+licence = "No separate licence declared"
+
+[[references]]
+title = "Root README outline"
+path = "templates/root.md"
+source = "Original Accamoto documentation artefact. Upstream links in STUDY.md."
+licence = "No separate licence declared"
+
+[[references]]
+title = "Companion page patterns"
+path = "templates/pages.md"
+source = "Original Accamoto documentation artefact. Upstream links in STUDY.md."
+licence = "No separate licence declared"
+
+[[references]]
+title = "WBTC/USD worked example"
+path = "templates/example.md"
+source = "Original Accamoto documentation artefact. Upstream links in STUDY.md."
+licence = "No separate licence declared"
+
+[[references]]
+title = "Local Markdown checks"
+path = "scripts/check.py"
+source = "Original Accamoto documentation artefact. Upstream links in STUDY.md."
+licence = "No separate licence declared"

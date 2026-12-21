@@ -1,0 +1,8 @@
+schema = 1
+
+[[artefact]]
+id = "accamoto/repository-docs"
+version = "1.0.0"
+source = "local:."
+hash = "ccca79c2b5061cde92991034220459d7e0aa08d79870155394d0cb39760ef2d0"
+path = "plugins/mdboard/accamoto/repository-docs"
