@@ -18,6 +18,7 @@ required by standing order SO-0001.
 | [0011-read-only-data-directory-access.md](0011-read-only-data-directory-access.md) | Read-only access while a writer holds the data directory | Resolved in the 21 December 2026 build (#4418); read-only snapshot access |
 | [0012-default-fs-read-root.md](0012-default-fs-read-root.md) | Default the read root to the current working directory | Resolved in the 21 December 2026 build (#4422); project runs default to cwd |
 | [0013-oo-methods-unsupported.md](0013-oo-methods-unsupported.md) | date.add_days / decimal.power_of_ten and extension-import W7906 | Open; date/decimal OO methods and extension-import W7906 conflict |
+| [0014-read-only-project-runs.md](0014-read-only-project-runs.md) | Read-only project export while a writer holds the data directory | Open; #4418 covers CLI read-only commands only |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0 (batch #4407): the project now uses `std/parquet`,
