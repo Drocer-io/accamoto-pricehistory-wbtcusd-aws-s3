@@ -134,18 +134,22 @@ The nested `config.json` is decoded by `config.AppConfig`:
 | algorithm_version | string | candle provenance and export metadata |
 | json_precision | i64 | export decimal places (8) |
 
-The config is read through `std/fs`; `load_config()` is external and the command/job needs `--grant
-fs` and a read root. Secrets are environment variables, not config fields.
+The config is read through `std/fs`; `load_config()` is external and the command/job needs
+`--grant fs` and a read root. The candle table and source enter through the object-store host and
+need `--grant net`. Secrets are environment variables, not config fields.
 
 ## Entry points
 
 | Entry | Kind | Arguments | Grants | Output/effect |
 | --- | --- | --- | --- | --- |
-| `export-wbtc-ohlc` (`export_wbtc_ohlc`) | command | `--from`, `--to` dates; `--out` path | `fs`; `fs` write root for `--out` | JSON document on stdout, optional atomic file |
+| `export-wbtc-ohlc` (`export_wbtc_ohlc`) | command | `--from`, `--to` dates; `--out` path | `fs,net`; `fs` write root for `--out` | JSON document on stdout, optional atomic file |
 | `backfill` | job | none | `fs,net` | date cursor in job checkpoint `"done"`; candles upserted; progress per date |
 | `daily_update` | job | optional positional `target` date | `fs,net` | 7-day window ending at target (default previous UTC day); checkpoint `"failures"` |
 | `source_probe` | job | positional local/S3 object-store root | `fs,net` | progress item `objects=N rows=M` |
 | `golden_sample` | job | positional UTC date and local Parquet directory | `fs,net` | upserts one candle; then use the normal export |
+
+The export is read-only and uses a committed snapshot, so it can run while a writer holds the data
+directory. It still needs `net` for the table read through the object-store host.
 
 Jobs are invoked by their snake_case entry name; arguments are positional after `--`. Commands use
 flags. The source probe is a local `file://` or S3 root test helper. The backfill cursor is

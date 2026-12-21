@@ -9,3 +9,8 @@
   standard library, live job progress, read-only access, default project read root).
 - The strict project quality profile applies to `src`, `tests` and `seeds`: short summary docs with
   headings, documented tests/seeds, reasoned `W7911` allowances and clean `drocer lint`.
+- Repository documentation uses the installed `accamoto/repository-docs` mdBoard artefact under
+  `plugins/mdboard/accamoto/repository-docs/`; see its
+  [README](plugins/mdboard/accamoto/repository-docs/README.md) and run its local checker after
+  README or `docs/` changes. `mdboard artefact status` checks freshness; the prompts are not run
+  automatically.

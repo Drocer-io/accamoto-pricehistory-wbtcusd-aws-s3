@@ -3,7 +3,7 @@
 Run the packaged checker on the package, then on the repository with explicit published entry files, for example
 
 ```sh
-python3 plugin/mdboard/accamoto/repository-docs/scripts/check.py . README.md docs/api-data-dictionary.md docs/operations-runbook.md
+python3 plugins/mdboard/accamoto/repository-docs/scripts/check.py . README.md docs/api-data-dictionary.md docs/operations-runbook.md
 ```
 
 It checks relative inline Markdown files, image alt text, fence balance and H1 count. Check anchors, reference-style links, HTML, external destinations, exact filename case and rendering separately. Follow each route both ways. Check that the target answers the promised question.

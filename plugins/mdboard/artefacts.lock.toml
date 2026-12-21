@@ -4,5 +4,5 @@ schema = 1
 id = "accamoto/repository-docs"
 version = "1.0.0"
 source = "local:."
-hash = "ccca79c2b5061cde92991034220459d7e0aa08d79870155394d0cb39760ef2d0"
+hash = "4e00bb168ba3caf0d4894f87485f9a25bd2d063d80c01513368a306c0ab400ad"
 path = "plugins/mdboard/accamoto/repository-docs"

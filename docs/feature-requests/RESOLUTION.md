@@ -49,7 +49,7 @@ implemented in another language under SO-0001.
   absolute target; jobs already support relative writes under configured roots. Drocer 0.10.0
   added the precise refusal message, which is accepted.
 
-## Later requests 0010–0013
+## Later requests 0010–0014
 
 - **0010** (live stderr progress): resolved by batch #4417 in the 21 December 2026 build. Named jobs
   now stream stderr while they run; the project uses ordinary `progress(...)` calls.
@@ -59,7 +59,11 @@ implemented in another language under SO-0001.
 - **0012** (default read root): resolved by batch #4422. Project `run` entries default the read root
   to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` wins and write roots are not
   defaulted.
-- **0013** (date.add_days/decimal.power_of_ten and W7906): open on the current 21 December 2026
-  build. The two new extension methods return `unsupported` in normal test execution, and the
-  extension-registering imports are flagged `W7906`; the target allows that lint with a reason and
-  records the regression for the Drocer team.
+- **0013** (date.add_days/decimal.power_of_ten and W7906): resolved in the 21 December 2026 build.
+  Both extension methods execute in normal test execution; the target's full suite passes 14 tests.
+  The build counts an extension method call as a use of the import that registers it, so the
+  project-level `W7906` allowance has been removed.
+- **0014** (read-only project runs): resolved in the 21 December 2026 build. Read-only project `run`
+  entries use a committed snapshot, so the export can run while the backfill holds the store. The
+  table read enters through the object-store host and still needs `--grant net` as well as
+  `--grant fs`; writes remain exclusive.

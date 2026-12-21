@@ -3,7 +3,8 @@
 - **From:** Accamoto #0002 (`wbtc_price_history`)
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
-- **Priority:** blocking for the target's tests and the #4412 migration
+- **Priority:** was blocking for the target's tests and the #4412 migration
+- **Status:** Resolved for the target on the 21 December 2026 build
 - **Drocer:** 2026-12-21 build, `/Users/karo/.local/bin/drocer`, SHA-256
   `4a952558cfffb8875f8c6469a2daecd3d0b32e8b7afd043f7bb43c47ce3d3eed`
 
@@ -65,3 +66,10 @@ Affected target calls:
 - Add regressions for both methods in test mode.
 
 The target can then finish the #4412 migration and run its full test suite.
+
+## Resolution
+
+The 21 December 2026 build returns results for both methods in normal test execution; the target's
+full suite passes 14 tests. The build also counts an extension method call as a use of the import
+that registers it, so the target removed its project-level `W7906` allowance. No workaround remains
+in the target.

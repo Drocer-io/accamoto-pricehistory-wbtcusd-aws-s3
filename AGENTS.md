@@ -80,10 +80,17 @@ Repository: https://github.com/mdboard-io/mdboard
 - Prefer extension methods and static constructors for project and stdlib operations; a namespace
   helper needs a substantive `#[allow(W7911, reason = "…")]`. Extension-registering imports
   (`std/time`, `std/text`, `std/math`, `std/fs`, `std/parquet`) stay even when their alias is not
-  referenced.
+  referenced. The current build counts the extension method call as the import's use, so no
+  project-level `W7906` allowance is needed.
 - Named stdlib errors use the error-first union form (`files.FsError ! T`, `pq.ParquetError ! T`);
   raw grant/authority and confinement diagnostics remain separate.
-- Read project `run` entries from the current directory with `--grant fs`; writes still need an
-  explicit relative target and `DROCER_FS_WRITE_ROOTS`. Read-only inspection can run while a named
-  job holds the writer lock.
+- Read project `run` entries from the current directory. Configuration/file reads need `--grant fs`;
+  the project table and source object-store reads need `--grant net`; commands such as the export
+  use `--grant fs,net`. Writes still need an explicit relative target and `DROCER_FS_WRITE_ROOTS`.
+  Read-only CLI inspection and read-only project `run` entries can run while a named job holds the
+  writer lock.
+- Repository documentation is governed by the installed `accamoto/repository-docs` mdBoard artefact
+  under `plugins/mdboard/accamoto/repository-docs/`; see [its README](plugins/mdboard/accamoto/repository-docs/README.md).
+  Follow its audit/authoring prompts for README and `docs/` changes and run its local checker.
+  `mdboard artefact status` checks installation freshness; the prompts are not run automatically.
 - Reference: `drocer runbook`, `docs/book/src/agents-guide.md`, `docs/book/src/ch17-script-modules.md`.

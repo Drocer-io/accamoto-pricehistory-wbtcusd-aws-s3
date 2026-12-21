@@ -111,7 +111,7 @@ footer/schema works, and a block-number-only first batch completes; a daily read
 eight required columns over the seven-day 2020-04-29..2020-05-05 window stops with
 `error[E7101]: Io`, and the same happens for 2020-05-05..2020-05-11. The failure is a projected
 read-path IO/timeout rather than a schema or footer failure; it is recorded in
-[docs/golden-sample.md](../../golden-sample.md).
+[the golden-sample record](../golden-sample.md).
 
 ## References
 

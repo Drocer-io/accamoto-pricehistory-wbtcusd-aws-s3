@@ -3,8 +3,8 @@
 This runbook covers the single always-on host deployment of batch `#0002`: setup, the initial
 backfill, the daily update, the systemd timer, failure handling, the table-namespace migration and
 the export. Commands run from the repository root. The Drocer binary must be the 21 December 2026
-build with the #4410–#4422 changes; check with `drocer info capabilities --json`, not the version
-banner.
+build with the #4410–#4422 changes and the follow-up extension-method and read-only project-run
+fixes; check with `drocer info capabilities --json`, not the version banner.
 
 ## Prerequisites
 
@@ -32,19 +32,16 @@ adjust all paths to the host.
 
 ```sh
 export DROCER_DATA=/var/lib/wbtc-ohlc
-drocer check --strict src/config.drocer
-drocer check --strict src/uniswap.drocer
-drocer check --strict src/candles.drocer
-drocer check --strict src/export.drocer
-drocer check --strict src/main.drocer
-drocer check --strict src/source.drocer
-drocer check --strict src/backfill.drocer
-drocer check --strict src/daily.drocer
+for file in src/*.drocer tests/*.drocer seeds/*.drocer; do
+  drocer check --strict "$file"
+  drocer lint --profile strict "$file"
+done
 drocer test
 ```
 
-The backfill and the daily job both need `--grant fs,net`. The export needs `--grant fs` (its
-configuration read), plus `--grant fs` write roots if `--out` is used.
+The backfill and the daily job both need `--grant fs,net`. The export needs `--grant fs,net`: `fs`
+for the configuration read and any `--out` target, and `net` for the project table read through the
+object-store host.
 
 ## Initial historical backfill
 
@@ -118,9 +115,10 @@ is complete, so the default target is correct in both CET and CEST. The spring-f
 calendar '*-*-* 02:00:00 Europe/Berlin'` validates the expression on a Linux host; the project was
 authored on a macOS host where that tool is unavailable.
 
-The units grant `fs` (configuration) and `net` (S3). The alert hook runs only after a failed service
-run. It writes through `logger` and posts to `WBTCO_ALERT_WEBHOOK` when that secret is set; the
-three-run threshold is enforced by the job's checkpoint, not by the alert script.
+The units grant `fs` (configuration) and `net` (S3 and the project store). The alert hook runs only
+after a failed service run. It writes through `logger` and posts to `WBTCO_ALERT_WEBHOOK` when that
+secret is set; the three-run threshold is enforced by the job's checkpoint, not by the alert
+script.
 
 Logs:
 
@@ -140,8 +138,8 @@ drocer show run daily_update --data "$DROCER_DATA"
   days with no WBTC/stablecoin v2/v3 swap; the exporter reports the date in `gaps` only if it lies
   between two selected candles.
 - **A failed export.** `--out` uses an atomic replacement; a failure leaves the previous destination
-  in place. A missing `fs` grant is `E1201`; a refused or confined write is raw `E7101` with the
-  `fs.*` operation, target and cause in its message.
+  in place. A missing grant is `E1201`; the export needs both `fs` and `net`. A refused or confined
+  write is raw `E7101` with the `fs.*` operation, target and cause in its message.
 - **A failed job after a checkpoint.** Resume by re-running; `--restart` is the only way to clear the
   job cursor and start the backfill over.
 - **A namespace warning W8610.** The store contains an old root-module phantom table. Follow the
@@ -183,17 +181,19 @@ keys before changing anything. Apply is idempotent. Verify the table name with `
 ## JSON export
 
 ```sh
-drocer --profile prod run export-wbtc-ohlc --grant fs
-drocer --profile prod run export-wbtc-ohlc --grant fs --from 2025-01-01 --to 2025-01-31
+drocer --profile prod run export-wbtc-ohlc --grant fs,net
+drocer --profile prod run export-wbtc-ohlc --grant fs,net --from 2025-01-01 --to 2025-01-31
 # --out is a relative target; the directory containing it must be a write root.
 DROCER_FS_WRITE_ROOTS="$PWD" \
-  drocer --profile prod run export-wbtc-ohlc --grant fs --out export.json
+  drocer --profile prod run export-wbtc-ohlc --grant fs,net --out export.json
 ```
 
 The command reads `config.json` for the metadata and the candle table for the data. Without `--out`
 it prints the document to stdout. With `--out` the same document is written atomically and is also
 returned on stdout. Values are 8-decimal JSON numbers; dates are ISO. The `generatedAt` field uses the
 host clock. The format is the stable export contract; see the [API/data dictionary](api-data-dictionary.md).
+Because the command is read-only, it reads a committed snapshot and can run while a backfill holds
+the store; writes remain exclusive.
 
 ## Upgrades and known limits
 
@@ -206,7 +206,10 @@ The first-slice reader still has no filters or predicate pushdown. The S3 range-
 accepted: the direct seven-day daily run for 2020-07-01 completed and matched the local golden
 sample. Named jobs now stream stderr live, so the backfill and daily progress and their ETA are
 visible in the journal; read-only inspection (`list tables`, `show table`, `plan namespaces`) can
-run while a writer holds the data directory. Writes still need the writer stopped. Project runs
-default the read root to the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` wins
-and is not extended. Use relative filesystem targets and an explicit `DROCER_FS_WRITE_ROOTS` for
-writes.
+run while a writer holds the data directory. Read-only project `run` entries now use the same
+committed snapshot, so the export can run during a backfill; its table read still needs
+`--grant net`. Feature requests 0013 and 0014 are resolved. Both `date.add_days` and
+`decimal.power_of_ten` execute, and extension-registering imports count as uses, so the project has
+no `W7906` allowance. Writes still need the writer stopped. Project runs default the read root to
+the canonical current directory; an explicit `DROCER_FS_READ_ROOTS` wins and is not extended. Use
+relative filesystem targets and an explicit `DROCER_FS_WRITE_ROOTS` for writes.

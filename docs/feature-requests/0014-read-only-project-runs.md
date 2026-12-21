@@ -3,7 +3,8 @@
 - **From:** Accamoto #0002 (`wbtc_price_history`)
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
-- **Priority:** blocks the primary JSON export during the multi-day backfill
+- **Priority:** was blocking the primary JSON export during the multi-day backfill
+- **Status:** Resolved for the target on the 21 December 2026 build
 - **Drocer:** 2026-12-21 build, SHA-256
   `4a952558cfffb8875f8c6469a2daecd3d0b32e8b7afd043f7bb43c47ce3d3eed`
 
@@ -39,3 +40,12 @@ writes only stdout or an explicitly requested output file. It performs no store 
 
 `drocer export record` handles individual records but is not a substitute for the project's
 documented export command.
+
+## Resolution
+
+The 21 December 2026 build makes read-only project `run` entries snapshot-safe. With the dev
+backfill holding `.drocer/data/dev`,
+`drocer run export-wbtc-ohlc --grant fs,net --from 2020-07-01 --to 2020-07-01` returned the export
+without waiting for the writer. The command's table read enters through the object-store host, so
+it needs `net` as well as `fs`; writes remain exclusive. The target's export instructions now use
+`--grant fs,net`.

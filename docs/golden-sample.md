@@ -25,7 +25,7 @@ curl -o /tmp/wbtc-golden-2020-07-01/logs-2020-07-01.parquet \
   'https://aws-public-blockchain.s3.us-east-2.amazonaws.com/v1.0/eth/logs/date=2020-07-01/part-00000-ac421047-fcb2-4aa7-aa6b-6be638f4a86c-c000.snappy.parquet'
 DROCER_FS_READ_ROOTS="$PWD:/tmp/wbtc-golden-2020-07-01" \
   drocer run golden_sample --grant fs,net -- 2020-07-01 "file:///tmp/wbtc-golden-2020-07-01"
-drocer run export-wbtc-ohlc --grant fs --from 2020-07-01 --to 2020-07-01
+drocer run export-wbtc-ohlc --grant fs,net --from 2020-07-01 --to 2020-07-01
 ```
 
 Result from the export:
@@ -66,7 +66,8 @@ not an exact match: the project's price is the set of qualifying Uniswap v2/v3 W
 trades, not a CEX-aggregate close. The 2020-05-05 no-trade result is consistent with the configured
 Uniswap pools not being active in the source partition.
 
-## Follow-up
+## Verification status
 
-When feature 0008 is fixed, rerun the daily/backfill path directly against S3 and compare the same
-2020-07-01 candle. The `golden_sample` job is a verification helper, not the production path.
+Feature request 0008 is accepted. The direct daily/backfill path against S3 has been run and the
+2020-07-01 candle matched. The `golden_sample` job remains a verification helper, not the production
+path.
