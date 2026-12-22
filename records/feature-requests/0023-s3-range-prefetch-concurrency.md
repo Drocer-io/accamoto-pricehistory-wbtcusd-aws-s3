@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
 - **Priority:** performance; S3 wait is the largest share of each backfill day
-- **Status:** Open
+- **Status:** Superseded by 0026 (general bounded prefetch/parallel pipeline)
 - **Drocer:** 21 December 2026 build, SHA-256
   `7a67248bb83a12bf1de11b1387ec84ce6324a2dadc872050c0be1088008156b7`
 
@@ -36,3 +36,7 @@ link busy.
 - Preserve range-read correctness, retry behavior, and deterministic batch ordering.
 
 This would target the largest remaining cost in the historical backfill.
+
+## Superseded
+
+This specific request is superseded by [0026](0026-bounded-prefetch-parallel-pipelines.md), which generalizes bounded prefetch and parallel execution for jobs and object-store scans.

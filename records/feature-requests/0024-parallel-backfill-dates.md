@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
 - **Priority:** performance; the backfill is a serial loop over 2,418 independent dates
-- **Status:** Open
+- **Status:** Superseded by 0026 (general bounded prefetch/parallel pipeline)
 - **Drocer:** 21 December 2026 build, SHA-256
   `7a67248bb83a12bf1de11b1387ec84ce6324a2dadc872050c0be1088008156b7`
 
@@ -34,3 +34,7 @@ network and CPU.
 - Preserve deterministic final output and idempotent recomputation.
 
 This should overlap network waits across dates and would combine well with request 0023.
+
+## Superseded
+
+This specific request is superseded by [0026](0026-bounded-prefetch-parallel-pipelines.md), which provides bounded parallel pipeline execution while keeping the consumer as the single writer.
