@@ -33,7 +33,9 @@ required by standing order SO-0001.
 | [0026-bounded-prefetch-parallel-pipelines.md](0026-bounded-prefetch-parallel-pipelines.md) | Bounded prefetch and parallel pipelines for I/O-bound jobs | Open; generalizes 0023 and 0024 |
 
 Design note: [0026-parallelism-design-options.md](0026-parallelism-design-options.md) surveys 15
-data-parallel, task-parallel and prefetch mechanisms and recommends a sequence.
+data-parallel, task-parallel and prefetch mechanisms and recommends a sequence. The
+[implementation handoff](0026-parallelism-proposals-handoff.md) is the self-contained, card-ready
+specification for all 15 proposals and the suggested mdBoard split.
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0

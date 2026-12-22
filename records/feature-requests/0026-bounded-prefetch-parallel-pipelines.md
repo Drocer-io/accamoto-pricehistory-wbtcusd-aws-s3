@@ -66,4 +66,5 @@ producer are rejected.
 This general request supersedes the narrower specific requests 0023 (S3 prefetch/concurrency) and
 0024 (parallel date processing). Request 0022 (predicate pushdown/late materialization) remains a
 separate data-reduction request. See [the 15-option design note](0026-parallelism-design-options.md)
-for alternatives and the recommended sequence.
+for the overview and [the implementation handoff](0026-parallelism-proposals-handoff.md) for the
+card-ready specification of all 15 proposals.
