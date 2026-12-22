@@ -32,6 +32,9 @@ required by standing order SO-0001.
 | [0025-s3-scan-unsupported-2021-03-15.md](0025-s3-scan-unsupported-2021-03-15.md) | S3 Parquet scan fails with `unsupported` on the 2021-03-15 object | Resolved; retry uses the same binary |
 | [0026-bounded-prefetch-parallel-pipelines.md](0026-bounded-prefetch-parallel-pipelines.md) | Bounded prefetch and parallel pipelines for I/O-bound jobs | Open; generalizes 0023 and 0024 |
 
+Design note: [0026-parallelism-design-options.md](0026-parallelism-design-options.md) surveys 15
+data-parallel, task-parallel and prefetch mechanisms and recommends a sequence.
+
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0
 (batch #4407): the project now uses `std/parquet`, imported Parquet shape markers and direct job
