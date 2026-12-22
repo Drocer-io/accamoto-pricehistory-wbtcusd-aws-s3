@@ -29,7 +29,7 @@ required by standing order SO-0001.
 | [0022-parquet-predicate-pushdown.md](0022-parquet-predicate-pushdown.md) | Parquet predicate pushdown and late materialization for address filters | Open; performance |
 | [0023-s3-range-prefetch-concurrency.md](0023-s3-range-prefetch-concurrency.md) | Concurrent and prefetched S3 range reads for Parquet scans | Open; performance |
 | [0024-parallel-backfill-dates.md](0024-parallel-backfill-dates.md) | Parallel independent date processing for jobs and backfills | Open; performance |
-| [0025-s3-scan-unsupported-2021-03-15.md](0025-s3-scan-unsupported-2021-03-15.md) | S3 Parquet scan fails with `unsupported` on the 2021-03-15 object | Open bug; blocks dev backfill |
+| [0025-s3-scan-unsupported-2021-03-15.md](0025-s3-scan-unsupported-2021-03-15.md) | S3 Parquet scan fails with `unsupported` on the 2021-03-15 object | Resolved; retry uses the same binary |
 
 Resolution: requests 0001–0006 were delivered in the Drocer build dated 19 December 2026 and are
 accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was resolved by Drocer 0.9.0
@@ -37,8 +37,8 @@ accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was reso
 imports/`try`/`progress`. Request 0008 is accepted and request 0009 is retracted. Requests 0010–0014
 are resolved in the 21 December 2026 build. Requests 0015–0020 are open and were raised while
 building the native test suite on 2026-12-21. Request 0021 is resolved in the rebuilt 21 December 2026 build. Requests 0022–0024 are open
-performance requests raised after profiling the backfill on the rebuilt binary. Request 0025 is an open bug that
-blocks the dev backfill at 2021-03-15; the local file path for the same object succeeds.
+performance requests raised after profiling the backfill on the rebuilt binary. Request 0025 is
+resolved; the retry uses the same binary and the local file path for the same object succeeds.
 
 Evidence for the current state was taken with the installed `drocer 0.10.0.preview` (build
 `20261128-0`) on 2026-12-21; the version banner does not identify the new build reliably.

@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-22
 - **Priority:** blocks the development backfill at date 2021-03-15 (13%)
-- **Status:** Open
+- **Status:** Resolved
 - **Drocer:** rebuilt 21 December 2026 build, SHA-256
   `0c5c08aee47bc4b25b9e4163f771588fc00f11b5da6491705213cc42aa86c70d`
 
@@ -62,3 +62,11 @@ build. The S3 object/download itself is intact.
 
 The checkpoint is at 2021-03-14; rerunning the backfill with this build will retry 2021-03-15 and is
 expected to fail again.
+
+
+## Resolution
+
+The operator confirmed that feature request 0025 is resolved. The retry is running with the same
+binary SHA-256
+`0c5c08aee47bc4b25b9e4163f771588fc00f11b5da6491705213cc42aa86c70d`; no project-side change was
+required. The local S3 object and project decode path remain verified as described above.
