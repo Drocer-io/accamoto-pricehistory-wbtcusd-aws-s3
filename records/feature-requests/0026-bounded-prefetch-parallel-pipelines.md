@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-22
 - **Priority:** general-purpose I/O latency hiding and bounded parallel work
-- **Status:** Open
+- **Status:** Partially delivered in the 22 December 2026 build
 - **Drocer:** rebuilt 21 December 2026 build, SHA-256
   `0c5c08aee47bc4b25b9e4163f771588fc00f11b5da6491705213cc42aa86c70d`
 
@@ -68,3 +68,14 @@ This general request supersedes the narrower specific requests 0023 (S3 prefetch
 separate data-reduction request. See [the 15-option design note](0026-parallelism-design-options.md)
 for the overview and [the implementation handoff](0026-parallelism-proposals-handoff.md) for the
 card-ready specification of all 15 proposals.
+
+
+## Delivery status
+
+The 22 December 2026 build, SHA-256
+`550673ac87845f2379bc70fbf4883c69ee34b794bd2d1aaf661298a32ae1647b`, delivers the core ordered
+`prefetch` iterator (P01), concurrent/prefetched Parquet scans (P11/P12), and adds `#[sharded]`
+declarations plus the first lazy, still-sequential `parallel_map`. The project now uses P01 in the
+backfill and daily jobs and P11/P12 in the source. The remaining proposals in the design note
+(pure parallel collection operators, structured task scopes/futures, job DAGs, sharded stores and
+distributed workers) remain open. See the [handoff](0026-parallelism-proposals-handoff.md).

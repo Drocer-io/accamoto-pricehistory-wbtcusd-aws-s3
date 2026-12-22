@@ -26,11 +26,11 @@ required by standing order SO-0001.
 | [0019-escaped-backslash-string-lint.md](0019-escaped-backslash-string-lint.md) | Strict lint loses a string boundary after an escaped trailing backslash | Open bug |
 | [0020-unicode-string-escapes.md](0020-unicode-string-escapes.md) | Documented `\uXXXX` string escapes are rejected | Open bug |
 | [0021-terminal-progress-visibility.md](0021-terminal-progress-visibility.md) | Job progress must remain visible on the terminal for every named-job invocation | Resolved in the rebuilt 21 December 2026 build; terminal bar displays |
-| [0022-parquet-predicate-pushdown.md](0022-parquet-predicate-pushdown.md) | Parquet predicate pushdown and late materialization for address filters | Open; performance |
-| [0023-s3-range-prefetch-concurrency.md](0023-s3-range-prefetch-concurrency.md) | Concurrent and prefetched S3 range reads for Parquet scans | Superseded by 0026 |
+| [0022-parquet-predicate-pushdown.md](0022-parquet-predicate-pushdown.md) | Parquet predicate pushdown and late materialization for address filters | Resolved in 22 December 2026 build |
+| [0023-s3-range-prefetch-concurrency.md](0023-s3-range-prefetch-concurrency.md) | Concurrent and prefetched S3 range reads for Parquet scans | Delivered in 22 December 2026 build; superseded by 0026 |
 | [0024-parallel-backfill-dates.md](0024-parallel-backfill-dates.md) | Parallel independent date processing for jobs and backfills | Superseded by 0026 |
 | [0025-s3-scan-unsupported-2021-03-15.md](0025-s3-scan-unsupported-2021-03-15.md) | S3 Parquet scan fails with `unsupported` on the 2021-03-15 object | Resolved; retry uses the same binary |
-| [0026-bounded-prefetch-parallel-pipelines.md](0026-bounded-prefetch-parallel-pipelines.md) | Bounded prefetch and parallel pipelines for I/O-bound jobs | Open; generalizes 0023 and 0024 |
+| [0026-bounded-prefetch-parallel-pipelines.md](0026-bounded-prefetch-parallel-pipelines.md) | Bounded prefetch and parallel pipelines for I/O-bound jobs | Partially delivered in 22 December 2026 build; remaining proposals open |
 
 Design note: [0026-parallelism-design-options.md](0026-parallelism-design-options.md) surveys 15
 data-parallel, task-parallel and prefetch mechanisms and recommends a sequence. The
@@ -42,10 +42,11 @@ accepted by the owner; see [RESOLUTION.md](RESOLUTION.md). Request 0007 was reso
 (batch #4407): the project now uses `std/parquet`, imported Parquet shape markers and direct job
 imports/`try`/`progress`. Request 0008 is accepted and request 0009 is retracted. Requests 0010–0014
 are resolved in the 21 December 2026 build. Requests 0015–0020 are open and were raised while
-building the native test suite on 2026-12-21. Request 0021 is resolved in the rebuilt 21 December 2026 build. Request 0022 remains an open
-data-reduction request; 0023 and 0024 are superseded by 0026. Request 0025 is
-resolved; the retry uses the same binary and the local file path for the same object succeeds.
-Request 0026 is the general bounded prefetch/parallel-pipeline request and supersedes 0023 and 0024.
+building the native test suite on 2026-12-21. Request 0021 is resolved in the rebuilt 21 December 2026 build. Request 0022 is resolved in the 22 December 2026 build. Requests 0023 and 0024 are
+superseded by 0026; 0023's narrow reader prefetch/concurrency capability is delivered. Request 0025
+is resolved; the retry uses the same binary and the local file path for the same object succeeds.
+Request 0026 is the general bounded prefetch/parallel-pipeline request, partially delivered in the
+22 December 2026 build; the remaining proposals are open.
 
 Evidence for the current state was taken with the installed `drocer 0.10.0.preview` (build
 `20261128-0`) on 2026-12-21; the version banner does not identify the new build reliably.

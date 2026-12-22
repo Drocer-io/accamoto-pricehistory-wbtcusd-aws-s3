@@ -35,9 +35,13 @@ finalized Ethereum data. The `logs` objects are Snappy Parquet with eleven nulla
 | last_modified | timestamp[ns] | no |
 
 The source objects are Snappy-compressed Parquet. The project projects the eight used columns and
-has no predicate filter. A null in a projected required field skips the record. The AWS `date` value
-is a UTF-8 string, not a date. The public `source.LogRow` projection mirrors these eight optional
-columns. The source hot path builds a lowercased `AppConfig.pool_index` once per scan and calls
+pushes a lowercased `address IN` filter built from the configured pool addresses into the scan; the
+reader prunes row groups where statistics allow and late-materializes the other columns only for
+matching rows. The filter is an exact UTF-8 string comparison. The AWS logs store lowercase
+addresses, and `AppConfig.pool_addresses` lowercases the configured addresses for the filter. A
+null in a projected required field skips the record. The AWS `date` value is a UTF-8 string, not a
+date. The public `source.LogRow` projection mirrors these eight optional columns. The source hot
+path still builds a lowercased `AppConfig.pool_index` once per scan and calls
 `LogRow.to_log_with_pools` for each row, rejecting non-pool addresses before reading the remaining
 fields. `LogRow.to_log` is the single-row convenience form that builds the index. Both convert a
 complete, null-free row from a configured pool into the decoder's `Log` shape and reject missing

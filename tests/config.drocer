@@ -155,3 +155,15 @@ fn pool_index_keys_are_lowercase() {
     assert(index["0XP"] is null)
     assert(index["0xunknown"] is null)
 }
+
+/// Checks the pushdown filter's lowercased pool address list.
+#[test]
+fn pool_addresses_are_lowercase() {
+    // Given a configuration with a lowercased pool address.
+    let parsed = config.AppConfig.parse(body)
+    // When the filter source list is built.
+    let addresses = parsed.pool_addresses()
+    // Then the pool is present in lowercase form.
+    assert(length(addresses) == 1)
+    assert(addresses[0] == "0xp")
+}

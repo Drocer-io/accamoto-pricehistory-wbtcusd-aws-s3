@@ -4,7 +4,8 @@
 //!
 //! Source objects live at `s3://<bucket>/<prefix>/logs/date=YYYY-MM-DD/`. A
 //! partition is one or more Snappy Parquet objects. The reader lists the
-//! partition, opens each object, projects eight columns and streams batches
+//! partition, opens each object, projects eight columns, pushes a lowercased
+//! `address IN` filter into the Parquet scan and streams the matching batches
 //! into the Uniswap decoder. Only rows whose `address` is one of the configured
 //! pools and whose projected fields are complete are passed on.
 //!
@@ -79,6 +80,15 @@ let log_columns = [
 /// still reads only the projected column pages.
 let batch_rows = 64
 
+/// Range requests kept in flight per open Parquet file.
+///
+/// # Notes
+/// The dropped filter reduces the rows that need full materialization; prefetch and concurrency hide
+/// the S3 range-read latency for the pages that remain.
+let scan_concurrency = 4
+/// 4 MiB Parquet range windows read ahead per open file.
+let scan_prefetch = 8
+
 /// Formats a UTC date as ISO `YYYY-MM-DD`.
 fn format_date(day: date): string {
     return time.format_rfc3339(time.start_of_day(day)).take(10)
@@ -94,8 +104,8 @@ fn format_date(day: date): string {
 /// it is required for the public AWS bucket.
 #[external]
 fn list_log_files(root: string, prefix: string, region: ?string): files.FsError ! [string] {
-    let store = try files.FileSystem.open(root, null, region, null)
-    let listing = try store.listing(prefix, null)
+    let object_store = try files.FileSystem.open(root, null, region, null)
+    let listing = try object_store.listing(prefix, null)
     mut let paths = []
     for (entry in listing.objects) {
         if (entry.path.ends_with(".parquet")) {
@@ -202,8 +212,8 @@ pub let DayResult = record {
 /// `.parquet` paths are returned. No date prefix is applied.
 #[external]
 fn local_log_files(root: string): files.FsError ! [string] {
-    let store = try files.FileSystem.open(root, null, null, null)
-    let listing = try store.listing("", null)
+    let object_store = try files.FileSystem.open(root, null, null, null)
+    let listing = try object_store.listing("", null)
     mut let paths = []
     for (entry in listing.objects) {
         if (entry.path.ends_with(".parquet")) {
@@ -225,19 +235,26 @@ pub extend DayResult {
     /// partition(s).
     #[external]
     fn scan_files(paths: [string], root: string, region: ?string, cfg: config.AppConfig): DayResult {
-        let store = files.FileSystem.open(root, null, region, null) catch {
+        let object_store = files.FileSystem.open(root, null, region, null) catch {
             return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
         }
         let pool_index = cfg.pool_index()
+        let pool_filter = pq.in_list("address", cfg.pool_addresses())
         mut let acc = uniswap.TradeAccumulator.empty()
         for (path in paths) {
-            let blob = store.blob(path) catch {
+            let blob = object_store.blob(path) catch {
                 return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
             }
             let file = pq.ParquetFile.open(blob) catch {
                 return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
             }
-            let scanner = file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows) catch {
+            let scanner = file.scan_batches<LogRow>(
+                columns = log_columns,
+                batch_rows = batch_rows,
+                filter = pool_filter,
+                concurrency = scan_concurrency,
+                prefetch = scan_prefetch,
+            ) catch {
                 return DayResult { available: false, acc: uniswap.TradeAccumulator.empty() }
             }
             for (batch in scanner) {
@@ -294,14 +311,14 @@ pub extend DayResult {
 #[job]
 #[external]
 fn source_probe(root: string) {
-    let store = try files.FileSystem.open(root, null, null, null)
-    let listing = try store.listing("", null)
+    let object_store = try files.FileSystem.open(root, null, null, null)
+    let listing = try object_store.listing("", null)
     mut let objects = 0
     mut let rows = 0
     for (entry in listing.objects) {
         if (entry.path.ends_with(".parquet")) {
             objects += 1
-            let blob = try store.blob(entry.path)
+            let blob = try object_store.blob(entry.path)
             let file = try pq.ParquetFile.open(blob)
             let scanner = try file.scan_batches<LogRow>(columns = log_columns, batch_rows = batch_rows)
             for (batch in scanner) {

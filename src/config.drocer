@@ -7,7 +7,9 @@
 //! `schedule` object and the top-level candle and export settings.
 //!
 //! Addresses are Ethereum addresses in their normal `0x` hexadecimal form and
-//! are compared case-insensitively by the ingestion code. Token `decimals` are
+//! are compared case-insensitively by the ingestion code; the Parquet pushdown
+//! filter uses the lowercase list and the post-filter still normalizes returned
+//! addresses. Token `decimals` are
 //! the ERC-20 precision used to turn raw integer amounts into human units.
 //! Dates are ISO `YYYY-MM-DD` strings interpreted as UTC.
 
@@ -180,6 +182,19 @@ pub extend AppConfig {
         return self.find_pool(address) is not null
     }
 
+    /// Returns the configured pool addresses in lowercase.
+    ///
+    /// # Notes
+    /// The AWS logs store lowercase addresses. A Parquet pushed-down `address IN` filter uses
+    /// this list, and the source post-filter still normalizes each returned row.
+    pub fn pool_addresses(self): [string] {
+        mut let addresses = []
+        for (pool in self.pools) {
+            addresses.push(pool.address.lowercase())
+        }
+        return addresses
+    }
+
     /// Builds a lowercased lookup of the configured pool addresses.
     ///
     /// # Notes
@@ -187,8 +202,8 @@ pub extend AppConfig {
     /// projected row. Keys are lowercase; callers normalize the row address before lookup.
     pub fn pool_index(self): map[string, bool] {
         mut let index: map[string, bool] = {}
-        for (pool in self.pools) {
-            index = insert(index, pool.address.lowercase(), true)
+        for (address in self.pool_addresses()) {
+            index = insert(index, address, true)
         }
         return index
     }

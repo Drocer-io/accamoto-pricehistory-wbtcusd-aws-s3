@@ -33,6 +33,20 @@ fn add_days(day: date, count: i64): date {
     return day.add_days(count)
 }
 
+/// Returns every date from `first` through `last`, inclusive.
+///
+/// # Notes
+/// A reversed pair returns an empty list. The list feeds the daily job's prefetch pipeline.
+fn dates_from(first: date, last: date): [date] {
+    mut let days = []
+    mut let day = first
+    while (day <= last) {
+        days.push(day)
+        day = add_days(day, 1)
+    }
+    return days
+}
+
 /// Returns the previous UTC calendar day.
 ///
 /// # Notes
@@ -82,13 +96,14 @@ job daily_update(target: ?date = null) {
     mut let end = previous_utc_day()
     if (target is not null) { end = target }
     let start = add_days(end, -(window - 1))
-    let total = window
+    let days = dates_from(start, end)
+    let total = length(days)
+    let results = prefetch(days, workers = 4) { requested -> source.DayResult.ingest_day(requested, cfg) }
     mut let current = start
     mut let completed = 0
     mut let unavailable = 0
-    while (current <= end) {
+    for (outcome in results) {
         progress("daily", completed, total, iso_date(current))
-        let outcome = source.DayResult.ingest_day(current, cfg)
         if (outcome.available) {
             let candle = outcome.acc.to_candle(current, cfg)
             if (candle is not null) {
@@ -188,4 +203,17 @@ fn daily_add_days_crosses_a_month_boundary() {
     let result = add_days(day, 1)
     // Then it becomes the first of February.
     assert(iso_date(result) == "2024-02-01")
+}
+
+
+/// Checks that the daily prefetch list includes both window endpoints.
+#[test]
+fn daily_dates_from_is_inclusive() {
+    // Given a one-day correction window.
+    let day: date = "2024-03-01"
+    // When the window is expanded.
+    let days = dates_from(day, day)
+    // Then the sole date is present.
+    assert(length(days) == 1)
+    assert(iso_date(days[0]) == "2024-03-01")
 }

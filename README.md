@@ -18,7 +18,7 @@ From the repository root:
 drocer test
 ```
 
-The suite reports 102 tests, 102 passed and 0 failed. It combines inline unit tests for job date and
+The suite reports 106 tests, 106 passed and 0 failed. It combines inline unit tests for job date and
 checkpoint helpers with integration tests for the configuration model, Candle storage, source-row
 projection, Uniswap v2/v3 decoding and aggregation, JSON export, and the stored end-to-end pipeline.
 It also includes adversarial-input tests and targeted regressions. It does not prove live S3
@@ -46,9 +46,10 @@ version with the requirements; the fixture documentation is in
 
 The project processes one UTC date at a time:
 
-1. `src/source.drocer` lists the date partition, projects eight Parquet columns and filters records
-   to the configured pool addresses using a precomputed lowercased pool index. Non-pool rows are
-   rejected before their remaining fields are extracted.
+1. `src/source.drocer` lists the date partition and scans eight Parquet columns with a pushed-down
+   `address IN` filter built from the configured pool addresses. The reader late-materializes the
+   other columns only for matching rows; a precomputed lowercased pool index still rejects any
+   unexpected address before its remaining fields are extracted.
 2. `src/uniswap.drocer` decodes Uniswap v2 and v3 `Swap` events, converts both token amounts to
    human units and accumulates them in block, transaction and log order. Malformed or out-of-range
    words, same-sign v3 amounts, unsupported protocols and pools without exactly one WBTC side are
@@ -110,8 +111,9 @@ Each object has eleven nullable columns; the project reads the eight it needs (`
 `data`, `transaction_index`, `log_index`, `transaction_hash`, `block_number` and `date`). `topics`
 is a list of nullable strings and the AWS `date` column is a UTF-8 string. The objects are large:
 the 5 May 2020 object has 951,493 rows in 114,915,774 bytes, and later dates can exceed 1 GB. The
-reader fetches the Parquet footer and column pages by range; it does not download the whole object
-or apply a predicate filter.
+reader fetches the Parquet footer and column pages by range, pushes the configured-pool `address IN`
+filter into the scan, and late-materializes the other columns. It does not download the whole
+object.
 
 ## Operate
 
@@ -122,22 +124,25 @@ handling.
 
 ### Historical backfill
 
-The backfill starts at `backfill_start_date` and ends at the previous UTC day. It processes one date
-at a time, skips dates with no qualifying swaps and writes a candle only after the full date
-finishes. Its checkpoint stores the last completed date, so an interrupted run resumes at the next
-date; `--restart` clears that cursor and starts at the configured date again.
+The backfill starts at `backfill_start_date` and ends at the previous UTC day. It prefetches up to
+four date scans while the job consumes their results in order, skips dates with no qualifying
+swaps and writes a candle only after the full date finishes. Its checkpoint stores the last
+completed date, so an interrupted run resumes at the next date; `--restart` clears that cursor and
+starts at the configured date again.
 
 ```sh
 drocer run backfill --grant fs,net
 ```
 
-The backfill can take days: each date scans every row of the day's AWS logs object, and S3 range
-reads dominate. Do not run another writing job against the same store while it is active.
+The backfill can still take time: S3 range reads dominate even with the pool filter, four-date
+prefetch and concurrent Parquet range reads. Do not run another writing job against the same store
+while it is active.
 
 ### Daily update
 
 With no argument, the daily job targets the previous UTC day and recomputes that day plus the
-previous six days of the seven-day correction window. It upserts each candle with fresh provenance.
+previous six days of the seven-day correction window. It prefetches up to four dates, upserts each
+candle with fresh provenance and keeps the failure-counter semantics unchanged.
 A manual repair uses the target date as the end of the window:
 
 ```sh

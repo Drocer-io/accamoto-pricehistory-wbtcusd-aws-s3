@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
 - **Priority:** performance; avoids materializing almost all rows and several columns
-- **Status:** Open
+- **Status:** Resolved in the 22 December 2026 build
 - **Drocer:** 21 December 2026 build, SHA-256
   `7a67248bb83a12bf1de11b1387ec84ce6324a2dadc872050c0be1088008156b7`
 
@@ -38,3 +38,14 @@ materializes every row for the script before that filter.
 
 This would reduce both the bytes read from S3 and the per-row projection/interpreter cost for the
 backfill and daily jobs.
+
+
+## Resolution
+
+Delivered in the rebuilt 22 December 2026 build, SHA-256
+`550673ac87845f2379bc70fbf4883c69ee34b794bd2d1aaf661298a32ae1647b`: `pq.in_list`,
+`scan_batches(..., filter = ...)` and `scan_batches_stats` push a UTF-8 string IN predicate into the
+reader. The reader prunes row groups from statistics, requests page indexes and late-materializes
+the remaining columns only for matching rows. The project now pushes its lowercased configured-pool
+`address IN` filter. The local 1 July 2020 day, which previously took 4.3 s on this build without
+the filter, now takes 0.44 s and produces the same five trades.

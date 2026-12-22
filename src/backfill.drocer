@@ -53,6 +53,20 @@ fn days_between(first: date, last: date): i64 {
     return count
 }
 
+/// Returns every date from `first` through `last`, inclusive.
+///
+/// # Notes
+/// A reversed pair returns an empty list. The list feeds the job's prefetch pipeline.
+fn dates_from(first: date, last: date): [date] {
+    mut let days = []
+    mut let day = first
+    while (day <= last) {
+        days.push(day)
+        day = add_days(day, 1)
+    }
+    return days
+}
+
 /// Returns the previous UTC calendar day.
 ///
 /// # Notes
@@ -98,21 +112,23 @@ job backfill() {
     }
     if (day > last) { return }
     let total_days = days_between(day, last) + 1
+    let days = dates_from(day, last)
+    let results = prefetch(days, workers = 4) { requested -> source.DayResult.ingest_day(requested, cfg) }
     mut let completed = 0
-    while (day <= last) {
-        progress("backfill", completed, total_days, iso_date(day))
-        let outcome = source.DayResult.ingest_day(day, cfg)
+    mut let current = day
+    for (outcome in results) {
+        progress("backfill", completed, total_days, iso_date(current))
         if (not outcome.available) {
-            warn("ingest", "backfill source unavailable", { day: iso_date(day) })
+            warn("ingest", "backfill source unavailable", { day: iso_date(current) })
             return
         }
-        let candle = outcome.acc.to_candle(day, cfg)
+        let candle = outcome.acc.to_candle(current, cfg)
         if (candle is not null) {
             let _ = candle.upsert()
         }
-        checkpoint.set("done", iso_date(day))
+        checkpoint.set("done", iso_date(current))
         completed += 1
-        day = add_days(day, 1)
+        current = add_days(current, 1)
     }
     progress("backfill", completed, total_days, iso_date(last))
 }
@@ -217,4 +233,32 @@ fn days_between_reversed_pair_is_zero() {
     let count = days_between(first, last)
     // Then it returns zero rather than a negative count.
     assert(count == 0)
+}
+
+
+/// Checks that the prefetch list includes both endpoints.
+#[test]
+fn dates_from_is_inclusive() {
+    // Given a short inclusive range.
+    let first: date = "2024-02-28"
+    let last: date = "2024-03-01"
+    // When it is expanded into prefetch inputs.
+    let days = dates_from(first, last)
+    // Then both endpoints and the leap day are present in order.
+    assert(length(days) == 3)
+    assert(iso_date(days[0]) == "2024-02-28")
+    assert(iso_date(days[1]) == "2024-02-29")
+    assert(iso_date(days[2]) == "2024-03-01")
+}
+
+/// Checks that a reversed range produces no prefetch inputs.
+#[test]
+fn dates_from_reversed_range_is_empty() {
+    // Given a start after the end.
+    let first: date = "2024-03-02"
+    let last: date = "2024-03-01"
+    // When it is expanded.
+    let days = dates_from(first, last)
+    // Then there is no work to prefetch.
+    assert(length(days) == 0)
 }

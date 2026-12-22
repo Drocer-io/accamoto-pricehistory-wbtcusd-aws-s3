@@ -4,7 +4,7 @@
 - **To:** Drocer developer team
 - **Date:** 2026-12-21
 - **Priority:** performance; S3 wait is the largest share of each backfill day
-- **Status:** Superseded by 0026 (general bounded prefetch/parallel pipeline)
+- **Status:** Delivered in 22 December 2026 build; superseded by 0026 (general bounded prefetch/parallel pipeline)
 - **Drocer:** 21 December 2026 build, SHA-256
   `7a67248bb83a12bf1de11b1387ec84ce6324a2dadc872050c0be1088008156b7`
 
@@ -40,3 +40,12 @@ This would target the largest remaining cost in the historical backfill.
 ## Superseded
 
 This specific request is superseded by [0026](0026-bounded-prefetch-parallel-pipelines.md), which generalizes bounded prefetch and parallel execution for jobs and object-store scans.
+
+
+## Delivery
+
+The 22 December 2026 build, SHA-256
+`550673ac87845f2379bc70fbf4883c69ee34b794bd2d1aaf661298a32ae1647b`, adds `concurrency` and
+`prefetch` to `std/parquet` scans. `prefetch` bounds 4 MiB range windows read ahead; `concurrency`
+bounds simultaneous requests. The project uses 4 and 8 per file and four date workers. This specific
+request is still superseded by the general 0026, but its narrow capability is now available.
